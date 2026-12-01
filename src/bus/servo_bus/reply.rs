@@ -2,7 +2,7 @@
 
 use osc_protocol::wire::ResultCode;
 use osc_servo_core::tel::{self, Chunks};
-use osc_servo_core::traits::{Reply, SendError, Status};
+use osc_servo_core::traits::{Payload, Reply, SendError, Status};
 use osc_servo_core::{BaudRate, Reboot};
 
 use super::super::tx::TxEngine;
@@ -65,14 +65,17 @@ impl<P: Providers> ServoBus<P> {
 }
 
 impl<W: TxWire, C: CrcEngine> Reply for ReplyHandle<'_, W, C> {
-    fn send_status(&mut self, status: Status<'_>) -> Result<(), SendError> {
+    fn send_status(&mut self, status: Status) -> Result<(), SendError> {
         let r = self
             .tx
             .stage(self.crc, *self.id, status.result, status.alert, status.data);
         if r.is_ok() {
             self.staged = true;
             if self.tolerant {
-                self.tx.mark_collision_tolerant(slot_key(status.data));
+                // SAFETY: a tolerant reply is a broadcast ENUM's, whose
+                // payload is the UID, which nothing stores after boot.
+                self.tx
+                    .mark_collision_tolerant(slot_key(unsafe { &*status.data.as_ptr() }));
             }
         }
         r
@@ -82,7 +85,7 @@ impl<W: TxWire, C: CrcEngine> Reply for ReplyHandle<'_, W, C> {
         &mut self,
         result: ResultCode,
         alert: bool,
-        spans: &[&[u8]],
+        spans: &[Payload],
     ) -> Result<(), SendError> {
         let r = self
             .tx
@@ -90,9 +93,10 @@ impl<W: TxWire, C: CrcEngine> Reply for ReplyHandle<'_, W, C> {
         if r.is_ok() {
             self.staged = true;
             if self.tolerant {
-                let crc = spans
-                    .iter()
-                    .fold(0, |c, s| osc_protocol::crc::osc_crc_continue(c, s));
+                // SAFETY: as in `send_status`, the payload is the UID.
+                let crc = spans.iter().fold(0, |c, &s| {
+                    osc_protocol::crc::osc_crc_continue(c, unsafe { &*s.as_ptr() })
+                });
                 self.tx.mark_collision_tolerant((crc ^ (crc >> 8)) as u8);
             }
         }

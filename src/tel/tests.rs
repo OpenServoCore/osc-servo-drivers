@@ -1,13 +1,14 @@
 use super::*;
 use crate::mocks::bus::{FakeCrc, FakeDeadline, FakeRing, FakeWire, TestProviders};
+use crate::test_support::WholeTable;
 use osc_protocol::crc::osc_crc;
 use osc_protocol::tel::StreamFrame;
 use osc_protocol::tel::encode_stream_head;
 use osc_protocol::wire::{Inst, ResultCode};
-use osc_servo_core::regions::telemetry::addr::{estimates, tick};
-use osc_servo_core::regions::telemetry::tick_flag;
+use osc_servo_abi::table::telemetry::addr::{estimates, tick};
+use osc_servo_abi::table::telemetry::tick_flag;
 use osc_servo_core::tel::{Chunk, Chunks};
-use osc_servo_core::{RegionStorage, RegionStorageRaw, TelStream, TelemetryTick};
+use osc_servo_core::{TelStream, TelemetryTick};
 
 use crate::bench::TelStep;
 use crate::traits::bus::TxWire;
@@ -84,11 +85,11 @@ fn sample(i: u16) -> (TelemetryTick, u16) {
 fn row(c: Chunks, i: u16) -> std::vec::Vec<u8> {
     let table = ControlTableCell::new();
     let (t, vbus) = sample(i);
-    table.with_mut(|tb| {
+    table.with_table_mut(|tb| {
         tb.telemetry.tick = t;
         tb.telemetry.estimates.vbus_counts = vbus;
     });
-    let base = table.region_ptr().cast::<u8>();
+    let base = table.as_ptr().cast::<u8>();
     c.0.iter()
         .flat_map(|c| c.addr..c.addr + c.len)
         // SAFETY: test read of a local table; the chunks lie inside it.
@@ -106,7 +107,7 @@ impl Rig {
             self.wire.finish();
         }
         let (t, vbus) = sample(i);
-        self.table.with_mut(|tb| {
+        self.table.with_table_mut(|tb| {
             tb.telemetry.tick = t;
             tb.telemetry.estimates.vbus_counts = vbus;
         });
@@ -114,7 +115,7 @@ impl Rig {
         let row = (self.lane.remaining != 0).then(|| self.lane.row_step());
         self.lane.on_publish(|| hold);
         let (next, rail) = sample(i.wrapping_add(0x80));
-        self.table.with_mut(|tb| {
+        self.table.with_table_mut(|tb| {
             tb.telemetry.tick = next;
             tb.telemetry.estimates.vbus_counts = rail;
         });
@@ -513,9 +514,9 @@ fn a_hold_outlives_a_dropped_row() {
 #[test]
 fn an_arm_end_zeroes_tel_count() {
     let mut r = rig();
-    r.table.with_mut(|t| t.control.tel.tel_count = 4000);
+    r.table.with_table_mut(|t| t.control.tel.tel_count = 4000);
     r.post.end();
-    assert_eq!(r.table.with(|t| t.control.tel.tel_count), 0);
+    assert_eq!(r.table.with_table(|t| t.control.tel.tel_count), 0);
 }
 
 /// The steps the TEL cost probe books: a row step on each row after the

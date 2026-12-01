@@ -10,6 +10,8 @@ pub mod bus;
 pub mod led;
 pub mod log;
 pub mod tel;
+#[cfg(test)]
+mod test_support;
 pub mod traits;
 
 #[cfg(any(test, feature = "mocks"))]

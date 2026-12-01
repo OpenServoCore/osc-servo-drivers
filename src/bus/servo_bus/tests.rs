@@ -3,11 +3,12 @@
 //! recorded wire bytes. The fakes advance `now` by reading the armed tick, so
 //! every deadline the mux computes is exercised end to end.
 
+use crate::test_support::WholeTable;
 use osc_protocol::reply::FrameBuf;
 use osc_protocol::wire::{self, Id, Inst, MgmtOp, Opcode, ResultCode};
-use osc_servo_core::regions::CONTROL_BASE_ADDR;
-use osc_servo_core::regions::config::addr::common::ID as ID_ADDR;
-use osc_servo_core::{BaudRate, Dispatch, Reboot, RegionStorage, Session, Shared};
+use osc_servo_abi::table::CONTROL_BASE_ADDR;
+use osc_servo_abi::table::config::addr::common::ID as ID_ADDR;
+use osc_servo_core::{BaudRate, Dispatch, Reboot, Session, Shared};
 
 use crate::bus::RESCUE_LOW_US;
 use crate::mocks::bus::{FakeWire, Harness, RING_LEN, WireEvent};
@@ -20,9 +21,9 @@ const REPLY_GAP: u32 = 12;
 
 fn shared_seeded() -> Shared {
     let shared = Shared::new();
-    shared.table.with_mut(|t| {
-        t.config.common.model_number = 0x1234;
-        t.config.common.firmware_version = 0x7856;
+    shared.table.with_table_mut(|t| {
+        t.identity.common.model_number = 0x1234;
+        t.identity.common.firmware_version = 0x7856;
     });
     shared
 }
@@ -213,7 +214,11 @@ fn s3_write_acks_then_noreply_is_silent() {
     let (_, inst, data) = last_reply(&h.wire);
     assert_eq!(inst.result(), Some(ResultCode::Ok));
     assert!(data.is_empty());
-    assert!(shared.table.with(|t| t.control.lifecycle.torque_enable));
+    assert!(
+        shared
+            .table
+            .with_table(|t| t.control.lifecycle.torque_enable)
+    );
 
     // WRITE with NOREPLY: applied, no wire activity.
     let h2 = Harness::new();
@@ -230,7 +235,11 @@ fn s3_write_acks_then_noreply_is_silent() {
     deliver(&mut bus2, &h2, 100, &frame2, 1000, &mut d2);
     assert!(!h2.wire.started());
     assert_eq!(h2.deadline.armed(), None); // no chain armed
-    assert!(shared2.table.with(|t| t.control.lifecycle.torque_enable));
+    assert!(
+        shared2
+            .table
+            .with_table(|t| t.control.lifecycle.torque_enable)
+    );
 }
 
 #[test]
@@ -387,14 +396,18 @@ fn s12_write_wrapping_ring_boundary_mutates_and_acks() {
     let (_, inst, data) = last_reply(&h.wire);
     assert_eq!(inst.result(), Some(ResultCode::Ok));
     assert!(data.is_empty());
-    assert!(shared.table.with(|t| t.control.lifecycle.torque_enable));
+    assert!(
+        shared
+            .table
+            .with_table(|t| t.control.lifecycle.torque_enable)
+    );
 }
 
 /// A plain write commits from the ring: one whose field straddles the seam
 /// (head 2 bytes, tail 2) still lands whole.
 #[test]
 fn s12_write_split_mid_field_at_the_seam_commits_whole() {
-    use osc_servo_core::regions::control::addr::lifecycle::GOAL_VELOCITY;
+    use osc_servo_abi::table::control::addr::lifecycle::GOAL_VELOCITY;
     let h = Harness::new();
     let mut bus = h.build(ID, RATE, 60);
     let shared = Shared::new();
@@ -416,7 +429,9 @@ fn s12_write_split_mid_field_at_the_seam_commits_whole() {
     let (_, inst, _) = last_reply(&h.wire);
     assert_eq!(inst.result(), Some(ResultCode::Ok));
     assert_eq!(
-        shared.table.with(|t| t.control.lifecycle.goal_velocity),
+        shared
+            .table
+            .with_table(|t| t.control.lifecycle.goal_velocity),
         0x0102_0304
     );
 }
@@ -704,7 +719,9 @@ fn s13_frontier_write_stages_at_covered_commits_at_verdict() {
     // The write dispatched inline at covered -- staged while the CRC tail is
     // still inbound; the table stays untouched until the verdict.
     assert!(
-        !shared.table.with(|t| t.control.lifecycle.torque_enable),
+        !shared
+            .table
+            .with_table(|t| t.control.lifecycle.torque_enable),
         "a pending write is staged, not yet committed"
     );
     assert!(!h.wire.started());
@@ -713,7 +730,9 @@ fn s13_frontier_write_stages_at_covered_commits_at_verdict() {
     h.ring.set_cursor(((anchor + fp) % RING_LEN) as u16);
     fire(&mut bus, &h, &mut d);
     assert!(
-        shared.table.with(|t| t.control.lifecycle.torque_enable),
+        shared
+            .table
+            .with_table(|t| t.control.lifecycle.torque_enable),
         "the CRC-verified write is committed"
     );
     fire(&mut bus, &h, &mut d);
@@ -801,7 +820,11 @@ fn acked_write_commits_before_its_reply_triggers() {
         "the commit precedes the status break"
     );
     assert!(h.wire.started(), "the late verdict triggers inline");
-    assert!(shared.table.with(|t| t.control.lifecycle.torque_enable));
+    assert!(
+        shared
+            .table
+            .with_table(|t| t.control.lifecycle.torque_enable)
+    );
     drain_tx(&mut bus, &h);
     let (_, inst, data) = last_reply(&h.wire);
     assert_eq!(inst.result(), Some(ResultCode::Ok));
@@ -842,7 +865,9 @@ fn killed_ack_keeps_its_verified_write() {
         }
         assert!(!h.wire.started(), "the ack is killed, rescue {rescue}");
         assert!(
-            shared.table.with(|t| t.control.lifecycle.torque_enable),
+            shared
+                .table
+                .with_table(|t| t.control.lifecycle.torque_enable),
             "the verified write survives the kill, rescue {rescue}"
         );
     }
@@ -868,7 +893,9 @@ fn s14_corrupt_write_leaves_table_and_reverts() {
     assert!(!h.wire.started());
     assert_eq!(bus.diag().crc_fail_count, 1);
     assert!(
-        !shared.table.with(|t| t.control.lifecycle.torque_enable),
+        !shared
+            .table
+            .with_table(|t| t.control.lifecycle.torque_enable),
         "a bad-CRC write must not mutate the table"
     );
 
@@ -878,7 +905,11 @@ fn s14_corrupt_write_leaves_table_and_reverts() {
     fire(&mut bus, &h, &mut d);
     let (_, inst, _) = last_reply(&h.wire);
     assert_eq!(inst.result(), Some(ResultCode::Ok));
-    assert!(shared.table.with(|t| t.control.lifecycle.torque_enable));
+    assert!(
+        shared
+            .table
+            .with_table(|t| t.control.lifecycle.torque_enable)
+    );
 }
 
 /// `Dispatch` wrapper that counts dispatches.
@@ -990,7 +1021,11 @@ fn broadcast_write_still_dispatches() {
     deliver(&mut bus, &h, 100, &frame, 1000, &mut d);
 
     assert_eq!(d.dispatches, 1);
-    assert!(shared.table.with(|t| t.control.lifecycle.torque_enable));
+    assert!(
+        shared
+            .table
+            .with_table(|t| t.control.lifecycle.torque_enable)
+    );
     assert!(!h.wire.started());
 }
 
@@ -1143,7 +1178,11 @@ fn commit_and_reboot_paths() {
     // MGMT REBOOT (unicast) acks then stages a reboot honored on poll --
     // withheld while the ack drains (a reset mid-frame truncates the ack on
     // the wire; bench-caught), taken once the TX released.
-    let payload = [MgmtOp::Reboot as u8, Reboot::MODE_BOOTLOADER, 3];
+    let payload = [
+        MgmtOp::Reboot as u8,
+        osc_protocol::frame::Reboot::MODE_BOOTLOADER,
+        3,
+    ];
     let frame = instruction(ID, Opcode::Mgmt, 0, &payload);
     deliver(&mut bus, &h, 100, &frame, 1000, &mut d);
     fire(&mut bus, &h, &mut d);
@@ -1223,7 +1262,9 @@ fn backlog_write_then_read_processes_in_order() {
     // inline, then the read dispatches behind it -- effects in wire order. The
     // read's reply is staged (not yet fired), its chain armed.
     assert!(
-        shared.table.with(|t| t.control.lifecycle.torque_enable),
+        shared
+            .table
+            .with_table(|t| t.control.lifecycle.torque_enable),
         "the backlog write committed before the read dispatched"
     );
     assert!(!h.wire.started());
@@ -1410,10 +1451,10 @@ use crate::mocks::bus::{FakeCrc, TestProviders};
 use crate::tel::{TelChannel, TelLane};
 use osc_protocol::crc::osc_crc;
 use osc_protocol::wire::STREAM_FLAG_LAST;
+use osc_servo_abi::table::control::addr::tel::{TEL_CHUNK0_ADDR, TEL_COUNT};
+use osc_servo_abi::table::telemetry::addr::tick::POS;
 use osc_servo_core::ControlTableCell;
 use osc_servo_core::TelStream as _;
-use osc_servo_core::regions::control::addr::tel::{CHUNK0_ADDR, TEL_COUNT};
-use osc_servo_core::regions::telemetry::addr::tick::POS;
 use osc_servo_core::tel::{Chunk, Chunks};
 
 type Lane = TelLane<TestProviders>;
@@ -1480,7 +1521,7 @@ fn arm_bytes(c: Chunks, count: u16) -> std::vec::Vec<u8> {
 const POS_ROW: Chunks = Chunks::one(POS, 2);
 
 fn tel_count(shared: &Shared) -> u16 {
-    shared.table.with(|t| t.control.tel.tel_count)
+    shared.table.with_table(|t| t.control.tel.tel_count)
 }
 
 /// The kernel's tick: the tick block's `pos`, the row, then the tail; a
@@ -1489,7 +1530,7 @@ fn tick(lane: &mut Lane, h: &Harness, shared: &Shared, pos: u16) {
     if h.wire.breaking() {
         h.wire.finish();
     }
-    shared.table.with_mut(|t| {
+    shared.table.with_table_mut(|t| {
         t.telemetry.tick.pos = pos;
         t.telemetry.tick.sample_tick = 0x0100 + (pos as u32 & 0xFF);
     });
@@ -1574,7 +1615,7 @@ fn tel_lane_passes_at_the_ack_release() {
     let mut session = Session::new();
     let mut d = session.dispatcher(shared);
 
-    let a = CHUNK0_ADDR.to_le_bytes();
+    let a = TEL_CHUNK0_ADDR.to_le_bytes();
     let mut p = std::vec![a[0], a[1]];
     p.extend(arm_bytes(POS_ROW, 20));
     let arm = instruction(ID, Opcode::Write, 0, &p);
@@ -1622,7 +1663,7 @@ fn tel_count_reads_zero_after_last() {
         &h,
         &mut d,
         0,
-        CHUNK0_ADDR,
+        TEL_CHUNK0_ADDR,
         &arm_bytes(POS_ROW, 32),
         100,
         1000,
@@ -1686,7 +1727,7 @@ fn tel_arm_with_no_ack_lends_at_the_arm() {
         &h,
         &mut d,
         Inst::FLAG_NOREPLY,
-        CHUNK0_ADDR,
+        TEL_CHUNK0_ADDR,
         &arm_bytes(POS_ROW, 5),
         100,
         20_000,
@@ -1709,7 +1750,7 @@ fn tel_count_reads_zero_after_a_dropped_lend() {
     let mut session = Session::new();
     let mut d = session.dispatcher(shared);
 
-    let a = CHUNK0_ADDR.to_le_bytes();
+    let a = TEL_CHUNK0_ADDR.to_le_bytes();
     let mut p = std::vec![a[0], a[1]];
     p.extend(arm_bytes(POS_ROW, 20));
     let arm = instruction(ID, Opcode::Write, 0, &p);
@@ -1743,7 +1784,7 @@ fn tel_count_reads_zero_after_an_arm_below_three_megabaud() {
         &h,
         &mut d,
         0,
-        CHUNK0_ADDR,
+        TEL_CHUNK0_ADDR,
         &arm_bytes(POS_ROW, 32),
         100,
         1000,
@@ -1770,7 +1811,7 @@ fn tel_count_reads_zero_after_an_arm_that_is_no_row() {
         &h,
         &mut d,
         0,
-        CHUNK0_ADDR,
+        TEL_CHUNK0_ADDR,
         &arm_bytes(wide, 32),
         100,
         1000,
@@ -1784,7 +1825,7 @@ fn tel_count_reads_zero_after_an_arm_that_is_no_row() {
         &h,
         &mut d,
         0,
-        CHUNK0_ADDR,
+        TEL_CHUNK0_ADDR,
         &arm_bytes(POS_ROW, 0),
         at,
         40_000,
@@ -1821,7 +1862,7 @@ fn tel_count_reads_zero_after_an_arm_with_an_odd_chunk() {
         &h,
         &mut d,
         0,
-        CHUNK0_ADDR,
+        TEL_CHUNK0_ADDR,
         &arm_bytes(odd, 32),
         100,
         1000,
@@ -1842,7 +1883,7 @@ fn tel_count_arms_up_to_the_field_max() {
     let mut d = session.dispatcher(shared);
 
     let arm = arm_bytes(POS_ROW, u16::MAX);
-    write_at(&mut bus, &h, &mut d, 0, CHUNK0_ADDR, &arm, 100, 1000);
+    write_at(&mut bus, &h, &mut d, 0, TEL_CHUNK0_ADDR, &arm, 100, 1000);
     assert_eq!(last_reply(&h.wire).1.result(), Some(ResultCode::Ok));
     assert!(lane.active());
     assert_eq!(tel_count(shared), u16::MAX);

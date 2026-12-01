@@ -165,7 +165,8 @@ fn gather_exact(spans: &[&[u8]]) {
     // SAFETY: the tests' spans total at most MAX_PAYLOAD; `gather` hands
     // the channel in-bounds ends.
     let base = unsafe {
-        gather(bp, spans, |s, d, beat, beats| {
+        let raw: Vec<*const [u8]> = spans.iter().map(|&s| s as *const [u8]).collect();
+        gather(bp, &raw, |s, d, beat, beats| {
             let w = beat as usize;
             assert_eq!((s.addr() | d.addr()) % w, 0, "unaligned beat");
             core::ptr::copy_nonoverlapping(s, d, w * beats as usize);

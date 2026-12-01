@@ -144,15 +144,16 @@ pub const fn frame_shift(first: usize) -> usize {
 /// return. Each span's CPU ends are copied after its middle starts.
 ///
 /// # Safety
-/// `buf` writable; the spans total at most [`wire::MAX_PAYLOAD`] bytes.
+/// `buf` writable; the spans total at most [`wire::MAX_PAYLOAD`] bytes,
+/// each readable for its length.
 #[inline(always)]
 pub unsafe fn gather(
     buf: *mut Buf,
-    spans: &[&[u8]],
+    spans: &[*const [u8]],
     mut dma: impl FnMut(*const u8, *mut u8, Beat, u16),
 ) -> *mut u8 {
     let first = match spans {
-        [s, ..] => s.as_ptr().addr(),
+        [s, ..] => s.addr(),
         [] => 0,
     };
     // SAFETY: the shift, the header and the payload fit `LEN` (caller's
@@ -161,7 +162,7 @@ pub unsafe fn gather(
         let base = buf.cast::<u8>().add(frame_shift(first));
         let mut dst = base.add(Header::SIZE);
         for s in spans {
-            let src = s.as_ptr();
+            let src = s.cast::<u8>();
             let p = plan(src.addr(), dst.addr(), s.len());
             if p.beats != 0 {
                 dma(src.add(p.head), dst.add(p.head), p.beat, p.beats as u16);

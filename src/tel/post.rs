@@ -1,7 +1,7 @@
 use core::sync::atomic::{Ordering, compiler_fence};
 
+use osc_servo_core::ControlTableCell;
 use osc_servo_core::tel::Chunks;
-use osc_servo_core::{ControlTableCell, RegionStorageRaw};
 
 use super::*;
 
@@ -37,15 +37,13 @@ impl TelPost {
     /// burst is armed or streams (protocol sec 5.6). Bus side, outside any
     /// table borrow: the bus is CONTROL's writer.
     pub(crate) fn end(&mut self) {
-        let p = self.table.region_ptr();
-        // SAFETY: in-bounds field of the static table; this context writes
-        // CONTROL, and the kernel only reads it.
-        unsafe { (&raw mut (*p).control.tel.tel_count).write_volatile(0) };
+        self.table
+            .set(osc_servo_abi::table::field::control::tel::TEL_COUNT, 0);
     }
 
     /// Post a burst's row, while the lane is the bus's.
     fn post(&mut self, chunks: Chunks) {
-        let plan = RowPlan::of(chunks, self.table.region_ptr().cast());
+        let plan = RowPlan::of(chunks, self.table.as_ptr().cast());
         // SAFETY: sole mailbox writer, and the kernel reads the plan only
         // at the pickup a later `start` keys (type doc).
         unsafe { *self.ch.arm_row.get() = plan };

@@ -49,8 +49,9 @@ pub trait CrcEngine {
     /// to write. Contents stay valid until the next `snapshot` call.
     ///
     /// # Safety
-    /// `spans` total at most `wire::MAX_PAYLOAD` bytes.
-    unsafe fn snapshot(&mut self, spans: &[&[u8]]) -> *mut u8;
+    /// `spans` total at most `wire::MAX_PAYLOAD` bytes, each readable for
+    /// its length.
+    unsafe fn snapshot(&mut self, spans: &[*const [u8]]) -> *mut u8;
     /// Copy `units` halfwords from `src` to `dst` on the snapshot's
     /// transfer path: started now, it lands ahead of any feed armed after
     /// it. Fire and forget, with no wait: one a control tick, and each

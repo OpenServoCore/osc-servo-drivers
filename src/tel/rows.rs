@@ -1,10 +1,9 @@
 use osc_protocol::frame::Header;
 use osc_protocol::tel::encode_stream_head;
 use osc_protocol::wire::{self, CHAR_BIT_TIMES, Inst, ResultCode};
-use osc_servo_core::RegionStorageRaw;
+use osc_servo_abi::table::telemetry::tick_flag;
 use osc_servo_core::kernel::TICK_HZ;
-use osc_servo_core::regions::telemetry::tick_flag;
-use osc_servo_core::tel::{BAUD, Chunk, Chunks, ROW_BYTES_MAX, STREAM_SAMPLES_MAX};
+use osc_servo_core::tel::{BAUD, Chunk, Chunks, ROW_BYTES_MAX, RowCheck, STREAM_SAMPLES_MAX};
 
 use super::*;
 use crate::traits::bus::{CrcEngine, Providers};
@@ -108,16 +107,9 @@ impl<P: Providers> TelLane<P> {
         let img = unsafe { self.ch.image(self.seq) };
         let rows = (self.remaining as usize).min(STREAM_SAMPLES_MAX);
         let cov = ROWS_AT + rows * self.plan.row as usize;
-        let p = self.table.region_ptr();
-        // SAFETY: tick-block fields the tick ISR and the kernel, this
-        // context, wrote earlier in the tick; volatile reads.
-        let (tick, flags) = unsafe {
-            let t = &raw const (*p).telemetry.tick;
-            (
-                (&raw const (*t).sample_tick).read_volatile() as u16,
-                (&raw const (*t).tick_flags).read_volatile(),
-            )
-        };
+        use osc_servo_abi::table::field::telemetry::tick as t;
+        let tick = self.table.get(t::SAMPLE_TICK) as u16;
+        let flags = self.table.get(t::TICK_FLAGS);
         img[ID_AT] = self.id;
         img[LEN_AT] = wire::len_for((cov - Header::SIZE) as u8);
         img[INST_AT] = Inst::status(ResultCode::Stream, flags & tick_flag::FAULT != 0).0;
@@ -146,7 +138,7 @@ impl<P: Providers> TelLane<P> {
         // SAFETY: `head` planned at most STREAM_SAMPLES_MAX rows of at most
         // ROW_BYTES_MAX (`RowPlan::of`), which the image holds from ROWS_AT,
         // so the row lies inside it; the chunks lie inside the table
-        // (`Chunks::valid`) and land on disjoint halfwords of the row;
+        // (`RowCheck::valid`) and land on disjoint halfwords of the row;
         // ROWS_AT, the rows and the chunks are even.
         unsafe {
             let dst = core::ptr::with_exposed_provenance_mut(wr + self.plan.dma.at as usize);

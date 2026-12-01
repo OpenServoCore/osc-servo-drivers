@@ -191,7 +191,7 @@ impl CrcEngine for FakeCrc {
         self.state = osc_crc_continue(self.state, span);
     }
 
-    unsafe fn snapshot(&mut self, spans: &[&[u8]]) -> *mut u8 {
+    unsafe fn snapshot(&mut self, spans: &[*const [u8]]) -> *mut u8 {
         // SAFETY: the caller's total.
         unsafe {
             gather(&mut *self.snap, spans, |s, d, beat, beats| {

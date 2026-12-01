@@ -12,7 +12,7 @@ use osc_protocol::crc::osc_crc_byte;
 use osc_protocol::frame::Header;
 use osc_protocol::reply::FrameBuf;
 use osc_protocol::wire::{self, Inst, ResultCode};
-use osc_servo_core::traits::SendError;
+use osc_servo_core::traits::{Payload, SendError};
 
 /// Payloads at or below this, and a lone aligned [`WORD_COPY`], are copied
 /// into the staging buffer by the CPU; the rest go through the CRC engine's
@@ -191,7 +191,7 @@ impl<W: TxWire> TxEngine<W> {
         id: u8,
         result: ResultCode,
         alert: bool,
-        data: &[u8],
+        data: Payload,
     ) -> Result<(), SendError> {
         self.stage_gather(crc, id, result, alert, &[data])
     }
@@ -209,11 +209,12 @@ impl<W: TxWire> TxEngine<W> {
         id: u8,
         result: ResultCode,
         alert: bool,
-        spans: &[&[u8]],
+        spans: &[Payload],
     ) -> Result<(), SendError> {
         if self.busy() {
             return Err(SendError::Busy);
         }
+        let spans = Payload::raw(spans);
         let total: usize = spans.iter().map(|s| s.len()).sum();
         if total > wire::MAX_PAYLOAD as usize {
             return Err(SendError::Overflow);
@@ -256,10 +257,11 @@ impl<W: TxWire> TxEngine<W> {
     fn stage_snapshot<C: CrcEngine>(
         &mut self,
         crc: &mut C,
-        spans: &[&[u8]],
+        spans: &[*const [u8]],
         alert: bool,
     ) -> Result<(), SendError> {
-        // SAFETY: `stage_gather` checked the total against MAX_PAYLOAD.
+        // SAFETY: `stage_gather` checked the total against MAX_PAYLOAD, and
+        // each span is readable for its length (`Payload::new`).
         let base = unsafe { crc.snapshot(spans) };
         // SAFETY: the reply buffer is 4-aligned and holds the staged header.
         let hdr = unsafe { self.buf.bytes().as_ptr().cast::<u32>().read() };
@@ -308,39 +310,49 @@ impl<W: TxWire> TxEngine<W> {
     /// address. The kernel preempts the bus, so a field copied in narrower
     /// loads than its width can carry two ticks' bytes.
     #[inline(always)]
-    fn copy_small(&mut self, spans: &[&[u8]], total: usize) -> bool {
+    fn copy_small(&mut self, spans: &[*const [u8]], total: usize) -> bool {
         if total <= SMALL_COPY_MAX {
             let pay = self.buf.payload_mut();
             if let ([s], [d0, d1, ..]) = (spans, &mut *pay) {
                 // A plain reply, branched by length so acks and single bytes
                 // skip the loop. Every two-byte field sits at an even
                 // address, so an odd pair covers none.
-                match **s {
-                    [] => {}
-                    [b] => *d0 = b,
-                    [_, _, ..] if s.as_ptr().addr() & 1 == 0 => {
-                        // SAFETY: two readable bytes at an even address.
-                        let v = unsafe { s.as_ptr().cast::<u16>().read_volatile() };
-                        [*d0, *d1] = v.to_ne_bytes();
+                let p = s.cast::<u8>();
+                // SAFETY: each read is inside the span, readable for its
+                // length (`Payload::new`); the pair load is at an even
+                // address.
+                unsafe {
+                    match s.len() {
+                        0 => {}
+                        1 => *d0 = p.read(),
+                        _ if p.addr() & 1 == 0 => {
+                            let v = p.cast::<u16>().read_volatile();
+                            [*d0, *d1] = v.to_ne_bytes();
+                        }
+                        _ => [*d0, *d1] = [p.read(), p.add(1).read()],
                     }
-                    [b0, b1, ..] => [*d0, *d1] = [b0, b1],
                 }
             } else {
                 // Byte stores: `copy_from_slice` per span is a memcpy call.
-                for (d, s) in pay.iter_mut().zip(spans.iter().flat_map(|s| s.iter())) {
-                    *d = *s;
+                let bytes = spans.iter().flat_map(|s| {
+                    let p = s.cast::<u8>();
+                    // SAFETY: `i` is inside the span (`Payload::new`).
+                    (0..s.len()).map(move |i| unsafe { p.add(i).read() })
+                });
+                for (d, s) in pay.iter_mut().zip(bytes) {
+                    *d = s;
                 }
             }
             return true;
         }
         if total == WORD_COPY
             && let [s] = spans
-            && s.as_ptr().addr() & 3 == 0
+            && s.addr() & 3 == 0
         {
             // SAFETY: four readable bytes at a 4-aligned address; the payload
             // sits 4 into the 4-aligned staging buffer, with room for a word.
             unsafe {
-                let v = s.as_ptr().cast::<u32>().read_volatile();
+                let v = s.cast::<u32>().read_volatile();
                 let d = self.buf.bytes_mut().as_mut_ptr().add(Header::SIZE);
                 d.cast::<u32>().write(v);
             }

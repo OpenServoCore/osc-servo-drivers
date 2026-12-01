@@ -6,6 +6,7 @@ use crate::bus::snapshot::{self, Beat, Buf};
 use crate::mocks::bus::aligned_copy;
 use osc_protocol::crc::{osc_crc, osc_crc_continue};
 use osc_protocol::wire::Id;
+use osc_servo_core::traits::Payload;
 use std::boxed::Box;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -46,7 +47,7 @@ impl CrcEngine for FakeCrc {
         );
         self.state = osc_crc_continue(self.state, span);
     }
-    unsafe fn snapshot(&mut self, spans: &[&[u8]]) -> *mut u8 {
+    unsafe fn snapshot(&mut self, spans: &[*const [u8]]) -> *mut u8 {
         self.copies += 1;
         let arms = &mut self.arms;
         // SAFETY: the caller's total.
@@ -88,6 +89,18 @@ impl TxWire for FakeWire {
     }
     fn break_start(&mut self) {}
     fn stream(&mut self, _image: &[u8]) {}
+}
+
+/// `data` as a reply payload.
+fn pay(data: &[u8]) -> Payload {
+    // SAFETY: a test's payload outlives the staging that reads it, and
+    // nothing stores it meanwhile.
+    unsafe { Payload::new(data) }
+}
+
+/// `spans` as the gather list the engine takes.
+fn raw(spans: &[&[u8]]) -> Vec<Payload> {
+    spans.iter().map(|&s| pay(s)).collect()
 }
 
 fn engine() -> (TxEngine<FakeWire>, Rc<RefCell<Vec<Event>>>) {
@@ -143,7 +156,8 @@ struct Aligned<const N: usize>([u8; N]);
 fn empty_ack_matches_sealed_reference() {
     let (mut eng, log) = engine();
     let mut crc = FakeCrc::new();
-    eng.stage(&mut crc, 7, ResultCode::Ok, false, &[]).unwrap();
+    eng.stage(&mut crc, 7, ResultCode::Ok, false, pay(&[]))
+        .unwrap();
     run(&mut eng, &mut crc, None);
     let log = log.borrow();
     let reference = reference(7, ResultCode::Ok, false, &[]);
@@ -165,7 +179,8 @@ fn small_copy_reply_matches_sealed_reference() {
     let mut crc = FakeCrc::new();
     // 2 bytes <= SMALL_COPY_MAX -> the copy path, even payload.
     let data = [0xDE, 0xAD];
-    eng.stage(&mut crc, 1, ResultCode::Ok, true, &data).unwrap();
+    eng.stage(&mut crc, 1, ResultCode::Ok, true, pay(&data))
+        .unwrap();
     run(&mut eng, &mut crc, None);
     let log = log.borrow();
     let reference = reference(1, ResultCode::Ok, true, &data);
@@ -187,7 +202,7 @@ fn small_odd_zero_copy_streams_whole_payload() {
     // last byte is folded into the CRC in software (sec 3.2), not moved into
     // a tail arm.
     let data = Aligned([0xDE, 0xAD, 0xBE, 0]);
-    eng.stage(&mut crc, 1, ResultCode::Ok, true, &data.0[..3])
+    eng.stage(&mut crc, 1, ResultCode::Ok, true, pay(&data.0[..3]))
         .unwrap();
     run(&mut eng, &mut crc, None);
     let log = log.borrow();
@@ -211,7 +226,8 @@ fn odd_pointer_streams_zero_copy() {
     // copy channel (sec 5); the engine is parity-blind.
     let backing = Aligned([0u8, 0xDE, 0xAD, 0xBE]);
     let data = &backing.0[1..4];
-    eng.stage(&mut crc, 1, ResultCode::Ok, true, data).unwrap();
+    eng.stage(&mut crc, 1, ResultCode::Ok, true, pay(data))
+        .unwrap();
     run(&mut eng, &mut crc, None);
     let log = log.borrow();
     let reference = reference(1, ResultCode::Ok, true, data);
@@ -226,7 +242,7 @@ fn snapshot_reply_streams_in_two_arms() {
     let (mut eng, log) = engine();
     let mut crc = FakeCrc::new();
     let data = Aligned(core::array::from_fn::<u8, 40, _>(|i| i as u8));
-    eng.stage(&mut crc, 9, ResultCode::Ok, false, &data.0)
+    eng.stage(&mut crc, 9, ResultCode::Ok, false, pay(&data.0))
         .unwrap();
     run(&mut eng, &mut crc, None);
     let log = log.borrow();
@@ -249,7 +265,7 @@ fn odd_snapshot_reply_folds_its_last_byte() {
     let (mut eng, log) = engine();
     let mut crc = FakeCrc::new();
     let data = Aligned(core::array::from_fn::<u8, 41, _>(|i| !(i as u8)));
-    eng.stage(&mut crc, 5, ResultCode::Ok, false, &data.0)
+    eng.stage(&mut crc, 5, ResultCode::Ok, false, pay(&data.0))
         .unwrap();
     run(&mut eng, &mut crc, None);
     let log = log.borrow();
@@ -274,7 +290,7 @@ fn gather_matches_sealed_reference_of_concat() {
     let c = Aligned([0x30, 0x31, 0x32, 0x33]);
     let spans: [&[u8]; 3] = [&a.0[..3], &b.0[..1], &c.0];
     let concat: Vec<u8> = spans.concat();
-    eng.stage_gather(&mut crc, 3, ResultCode::Ok, false, &spans)
+    eng.stage_gather(&mut crc, 3, ResultCode::Ok, false, &raw(&spans))
         .unwrap();
     run(&mut eng, &mut crc, None);
     let log = log.borrow();
@@ -297,7 +313,7 @@ fn gather_tiny_total_takes_copy_path() {
     // Two 1-byte spans: total 2 <= SMALL_COPY_MAX -- buffer copy, no
     // snapshot involved.
     let spans: [&[u8]; 2] = [&[0xAA], &[0xBB]];
-    eng.stage_gather(&mut crc, 4, ResultCode::Ok, false, &spans)
+    eng.stage_gather(&mut crc, 4, ResultCode::Ok, false, &raw(&spans))
         .unwrap();
     run(&mut eng, &mut crc, None);
     let log = log.borrow();
@@ -327,7 +343,7 @@ fn copy_path_stages_the_source_bytes() {
     for (spans, copies) in cases {
         let (mut eng, log) = engine();
         let mut crc = FakeCrc::new();
-        eng.stage_gather(&mut crc, 2, ResultCode::Ok, false, spans)
+        eng.stage_gather(&mut crc, 2, ResultCode::Ok, false, &raw(spans))
             .unwrap();
         run(&mut eng, &mut crc, None);
         let log = log.borrow();
@@ -358,7 +374,7 @@ fn every_shift_streams_the_reference_frame() {
                     let data = &src.0[a..a + len];
                     let (mut eng, log) = engine();
                     let mut crc = FakeCrc::new();
-                    eng.stage(&mut crc, 0x2B, ResultCode::Ok, alert, data)
+                    eng.stage(&mut crc, 0x2B, ResultCode::Ok, alert, pay(data))
                         .unwrap();
                     run(&mut eng, &mut crc, over);
                     let log = log.borrow();
@@ -414,7 +430,7 @@ fn every_gather_row_streams_the_reference_frame() {
     for (spans, arms) in cases {
         let (mut eng, log) = engine();
         let mut crc = FakeCrc::new();
-        eng.stage_gather(&mut crc, 6, ResultCode::Ok, true, spans)
+        eng.stage_gather(&mut crc, 6, ResultCode::Ok, true, &raw(spans))
             .unwrap();
         run(&mut eng, &mut crc, None);
         let log = log.borrow();
@@ -439,7 +455,7 @@ fn a_lent_engine_stages_no_snapshot() {
     assert!(eng.lent());
     let data = Aligned(core::array::from_fn::<u8, 40, _>(|i| i as u8));
     assert_eq!(
-        eng.stage(&mut crc, 1, ResultCode::Ok, false, &data.0),
+        eng.stage(&mut crc, 1, ResultCode::Ok, false, pay(&data.0)),
         Err(SendError::Busy)
     );
     assert_eq!((crc.copies, crc.arms.len()), (0, 0));
@@ -452,7 +468,7 @@ fn gather_overflow_rejected() {
     let big = [0u8; 130];
     let spans: [&[u8]; 2] = [&big, &big];
     assert_eq!(
-        eng.stage_gather(&mut crc, 1, ResultCode::Ok, false, &spans),
+        eng.stage_gather(&mut crc, 1, ResultCode::Ok, false, &raw(&spans)),
         Err(SendError::Overflow)
     );
     assert!(!eng.busy());
@@ -463,7 +479,7 @@ fn override_rewrites_inst_and_crc_still_validates() {
     let (mut eng, log) = engine();
     let mut crc = FakeCrc::new();
     let data = Aligned(core::array::from_fn::<u8, 40, _>(|i| i as u8));
-    eng.stage(&mut crc, 9, ResultCode::Ok, false, &data.0)
+    eng.stage(&mut crc, 9, ResultCode::Ok, false, pay(&data.0))
         .unwrap();
     run(&mut eng, &mut crc, Some(ResultCode::PredecessorSilent));
     let log = log.borrow();
@@ -479,16 +495,17 @@ fn override_rewrites_inst_and_crc_still_validates() {
 fn double_stage_is_busy_and_overflow_rejected() {
     let (mut eng, _log) = engine();
     let mut crc = FakeCrc::new();
-    eng.stage(&mut crc, 1, ResultCode::Ok, false, &[]).unwrap();
+    eng.stage(&mut crc, 1, ResultCode::Ok, false, pay(&[]))
+        .unwrap();
     assert!(eng.busy());
     assert_eq!(
-        eng.stage(&mut crc, 2, ResultCode::Ok, false, &[]),
+        eng.stage(&mut crc, 2, ResultCode::Ok, false, pay(&[])),
         Err(SendError::Busy)
     );
     let big = [0u8; 253];
     let (mut eng2, _log2) = engine();
     assert_eq!(
-        eng2.stage(&mut crc, 1, ResultCode::Ok, false, &big),
+        eng2.stage(&mut crc, 1, ResultCode::Ok, false, pay(&big)),
         Err(SendError::Overflow)
     );
     assert!(!eng2.busy());
@@ -498,11 +515,13 @@ fn double_stage_is_busy_and_overflow_rejected() {
 fn abort_releases_and_unblocks_stage() {
     let (mut eng, log) = engine();
     let mut crc = FakeCrc::new();
-    eng.stage(&mut crc, 1, ResultCode::Ok, false, &[]).unwrap();
+    eng.stage(&mut crc, 1, ResultCode::Ok, false, pay(&[]))
+        .unwrap();
     let _ = eng.abort();
     assert_eq!(*log.borrow(), vec![Event::Release]);
     assert!(!eng.busy());
-    eng.stage(&mut crc, 2, ResultCode::Ok, false, &[]).unwrap();
+    eng.stage(&mut crc, 2, ResultCode::Ok, false, pay(&[]))
+        .unwrap();
     // Aborting mid-stream also releases.
     eng.trigger(&mut crc, None);
     let _ = eng.abort();
@@ -515,7 +534,7 @@ fn arm_sequencing_ends_in_released_exactly_once() {
     let (mut eng, _log) = engine();
     let mut crc = FakeCrc::new();
     let data = Aligned(core::array::from_fn::<u8, 40, _>(|i| i as u8));
-    eng.stage(&mut crc, 9, ResultCode::Ok, false, &data.0)
+    eng.stage(&mut crc, 9, ResultCode::Ok, false, pay(&data.0))
         .unwrap();
     let outs = run(&mut eng, &mut crc, None);
     assert_eq!(outs, vec![TxOut::Armed, TxOut::Released]);
@@ -527,7 +546,7 @@ fn inst_override_lands_in_the_snapshot() {
     let (mut eng, log) = engine();
     let mut crc = FakeCrc::new();
     let data = Aligned(core::array::from_fn::<u8, 40, _>(|i| i as u8));
-    eng.stage(&mut crc, 9, ResultCode::Ok, false, &data.0)
+    eng.stage(&mut crc, 9, ResultCode::Ok, false, pay(&data.0))
         .unwrap();
     run(&mut eng, &mut crc, Some(ResultCode::PredecessorSilent));
     let inst = Inst::status(ResultCode::PredecessorSilent, false).0;
