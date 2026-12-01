@@ -30,11 +30,11 @@ const STEP_PPM_MAX: i32 = 4000;
 /// Largest correction one train may take. Bounds a garbage train's damage
 /// to something the next train walks back, and keeps any single over-the-air
 /// rate jump well inside UART framing tolerance.
-const STEPS_MAX: i32 = 4;
+const STEPS_MAX: i32 = osc_servo_abi::device::CAL_TRAIN_STEPS_MAX as i32;
 
 /// Accumulated-trim rail, steps from the factory default (the chip register
 /// clamps harder; this keeps the controller's own state windup-free).
-const TOTAL_MAX: i32 = 15;
+const TOTAL_MAX: i32 = osc_servo_abi::device::CAL_TOTAL_STEPS_MAX as i32;
 
 pub struct TrimLoop {
     /// Applied trim, in chip steps from the factory default.

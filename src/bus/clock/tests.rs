@@ -21,8 +21,8 @@ const GAP_US: u16 = 400;
 const GAPS: u8 = 8;
 const SPAN_US: f64 = GAP_US as f64 * GAPS as f64;
 /// drivers `trim::STEPS_MAX` and `trim::TOTAL_MAX`.
-const STEPS_MAX: i32 = 4;
-const TOTAL_MAX: i32 = 15;
+const STEPS_MAX: i32 = osc_servo_abi::device::CAL_TRAIN_STEPS_MAX as i32;
+const TOTAL_MAX: i32 = osc_servo_abi::device::CAL_TOTAL_STEPS_MAX as i32;
 const CODES: usize = 2 * TOTAL_MAX as usize;
 /// Trains a boot anchor may take (tools/bench `ANCHOR_TRAINS_MAX`).
 const SETTLE_TRAINS: usize = (TOTAL_MAX as usize).div_ceil(STEPS_MAX as usize) + 3;

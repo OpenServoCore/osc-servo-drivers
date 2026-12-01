@@ -1,7 +1,7 @@
 use osc_protocol::frame::Header;
 use osc_protocol::tel::stream_head;
 use osc_protocol::wire::{self, CHAR_BIT_TIMES, Inst, ResultCode};
-use osc_servo_abi::table::telemetry::tick_flag;
+use osc_servo_abi::table::telemetry::TickFlags;
 use osc_servo_core::kernel::TICK_HZ;
 use osc_servo_core::tel::{BAUD, Chunk, Chunks, ROW_BYTES_MAX, RowCheck, STREAM_SAMPLES_MAX};
 
@@ -112,7 +112,8 @@ impl<P: Providers> TelLane<P> {
         let flags = self.table.get(t::TICK_FLAGS);
         img[ID_AT] = self.id;
         img[LEN_AT] = wire::len_for((cov - Header::SIZE) as u8);
-        img[INST_AT] = Inst::status(ResultCode::Stream, flags & tick_flag::FAULT != 0).as_byte();
+        img[INST_AT] =
+            Inst::status(ResultCode::Stream, flags.intersects(TickFlags::FAULT)).as_byte();
         let last = rows == self.remaining as usize;
         img[Header::SIZE..ROWS_AT].copy_from_slice(&stream_head(self.seq, last, tick));
         // The DMA reaches the CRC (cov - 2) byte-times after the arm, a

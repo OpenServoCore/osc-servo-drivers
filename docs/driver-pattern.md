@@ -156,10 +156,13 @@ sec 2.4's crate stack describes one *bus role*. A project that ships both ends o
 
 | | servo | host |
 |---|---|---|
+| domain types (chip-agnostic) | - | `osc-adapter-link` |
 | core lib (chip-agnostic) | `osc-servo-core`, `osc-servo-drivers` | `osc-host` |
-| chip lib (orchestration) | `osc-servo-ch32` (`firmware/servo-ch32/`) | `osc-host-ch32` (`firmware/host-ch32/`) |
+| chip lib (orchestration) | `osc-servo-ch32` (`firmware/servo-ch32/`) | `osc-host-ch32` |
 | board bins | `osc-dev-v006` | `osc-adapter-wchlinke` |
 | PC software | - | `osc-client` (`client/`) |
+
+The host column's firmware crates are in the [osc-host-ch32](https://github.com/OpenServoCore/osc-host-ch32) repository. `osc-client` and the simulation take `osc-adapter-link` and `osc-host` from it.
 
 Foundation crates - `osc-protocol`, `osc-log`, `control-table(-derive)` - belong to no column. `osc-integration` is the one deliberate column-spanner: it closes both ends over a simulated wire.
 

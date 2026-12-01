@@ -5,8 +5,8 @@ use osc_protocol::crc::checksum as osc_crc;
 use osc_protocol::tel::StreamFrame;
 use osc_protocol::tel::stream_head;
 use osc_protocol::wire::{Inst, ResultCode};
+use osc_servo_abi::table::telemetry::TickFlags;
 use osc_servo_abi::table::telemetry::addr::{estimates, tick};
-use osc_servo_abi::table::telemetry::tick_flag;
 use osc_servo_core::tel::{Chunk, Chunks};
 use osc_servo_core::{TelStream, TelemetryTick};
 
@@ -74,7 +74,11 @@ fn sample(i: u16) -> (TelemetryTick, u16) {
         current_raw: 0x100 + i,
         vmotor_a: 0xA00 + i,
         vmotor_b: 0x600 + i,
-        tick_flags: if i == 3 { tick_flag::FAULT } else { 0 },
+        tick_flags: if i == 3 {
+            TickFlags::FAULT
+        } else {
+            TickFlags::empty()
+        },
         sample_tick: 0xFFF0u32.wrapping_add(i as u32),
         ..Default::default()
     };

@@ -20,10 +20,13 @@ pub use servo_bus::{LinkDiag, ServoBus};
 /// byte-times was 40 us of mandated silence) nor thins at 3M.
 pub const REPLY_GAP_US: u32 = 12;
 
-/// protocol sec 8.1: a dominant low at least this long commands the rescue-rate switch.
-/// Measured chip-side (the main-loop line sampler), not by the transport --
-/// the break detector wakes once per low span, a break-length in, so no
-/// wake can measure how long a pulse holds.
+/// The rescue window: the main-loop line sampler declares the rescue-rate
+/// switch once a dominant low has stood this long by the servo's clock. With
+/// the sampler's period and the clock's tolerance that lands inside the band
+/// of protocol sec 8.1 (never under 250 us, always by 800 us), which
+/// `rescue_window_spans_one_sample_period` pins. Measured by the sampler,
+/// not by the transport: the break detector wakes once per low span, a
+/// break-length in, so no wake can measure how long a pulse holds.
 pub const RESCUE_LOW_US: u32 = 300;
 
 /// Ring-index wrap. The RX ring length is a power of two by contract
