@@ -1,4 +1,4 @@
-//! Status-reply TX engine (`docs/osc-native-protocol.md` sec 4.2): stage a frame
+//! Status-reply TX engine (transport sec 4): stage a frame
 //! layout, then trigger - break + two DMA arms, ID..payload then the 2-byte
 //! CRC. The wire starts before the CRC is known; the hardware engine chews
 //! the covered span in parallel and the value is patched into the CRC arm at
@@ -8,9 +8,9 @@
 use core::sync::atomic::{Ordering, compiler_fence};
 
 use crate::traits::bus::{CrcEngine, TxWire};
-use osc_protocol::crc::osc_crc_byte;
+use osc_protocol::buf::FrameBuf;
+use osc_protocol::crc::update_byte as osc_crc_byte;
 use osc_protocol::frame::Header;
-use osc_protocol::reply::FrameBuf;
 use osc_protocol::wire::{self, Inst, ResultCode};
 use osc_servo_core::traits::{Payload, SendError};
 
@@ -46,7 +46,7 @@ const CRC_ARM: Arm = Arm::Buf {
 pub enum TxOut {
     Armed,
     Released,
-    /// Released, and the wire passed to the TEL lane (sec 5.6).
+    /// Released, and the wire passed to the TEL lane (protocol sec 4.4).
     Lent,
 }
 
@@ -63,7 +63,7 @@ const NO_ARM: Arm = Arm::Buf { off: 0, len: 0 };
 enum State {
     Idle,
     /// `slot_key` is present on collision-tolerant replies: broadcast-ENUM
-    /// replies' sec 9.2 job is to collide, so the composite's break-wake kill
+    /// replies' protocol sec 8.2 job is to collide, so the composite's break-wake kill
     /// skips them, and the key (folded UID CRC) draws the reply's slot
     /// delay -- cycle-identical twin matchers otherwise answer in unison,
     /// and a sub-bit-aligned superposition of near-equal frames reads back
@@ -74,7 +74,7 @@ enum State {
     Streaming {
         crc_armed: bool,
     },
-    /// The TEL lane owns the wire and the CRC engine (sec 5.6) until
+    /// The TEL lane owns the wire and the CRC engine (protocol sec 4.4) until
     /// [`TxEngine::reclaim`]: nothing here touches either.
     Lent,
 }
@@ -88,7 +88,7 @@ pub struct TxEngine<W: TxWire> {
     feed: Arm,
     state: State,
     /// The covered byte the even-bulk feed leaves un-fed when the fed span is
-    /// odd (sec 3.2): read and folded into the engine result at patch time
+    /// odd: read and folded into the engine result at patch time
     /// (the pointer targets engine-stable storage: buffer or snapshot).
     tail: Option<*const u8>,
     alert: bool,
@@ -122,12 +122,12 @@ impl<W: TxWire> TxEngine<W> {
         matches!(self.state, State::Staged { .. })
     }
 
-    /// The staged reply is exempt from the break-wake kill (sec 9.2 ENUM).
+    /// The staged reply is exempt from the break-wake kill (protocol sec 8.2 ENUM).
     pub fn collision_tolerant(&self) -> bool {
         self.slot_key().is_some()
     }
 
-    /// A collision-tolerant staged reply's slot-delay key (sec 9.2), else None.
+    /// A collision-tolerant staged reply's slot-delay key (protocol sec 8.2), else None.
     pub fn slot_key(&self) -> Option<u8> {
         match self.state {
             State::Staged { slot_key } => slot_key,
@@ -136,7 +136,7 @@ impl<W: TxWire> TxEngine<W> {
     }
 
     /// Mark the staged reply collision-tolerant with its slot-delay key
-    /// (sec 9.2: an ENUM reply's job is to collide with peer matchers, offset
+    /// (protocol sec 8.2: an ENUM reply's job is to collide with peer matchers, offset
     /// by its slot). No-op unless a frame is staged.
     pub fn mark_collision_tolerant(&mut self, key: u8) {
         if let State::Staged { slot_key } = &mut self.state {
@@ -184,7 +184,7 @@ impl<W: TxWire> TxEngine<W> {
     }
 
     /// Build the frame layout for a status reply; touches no wire state
-    /// (enable-when-ready is [`trigger`](Self::trigger), sec 4.2).
+    /// (enable-when-ready is [`trigger`](Self::trigger), transport sec 4).
     pub fn stage<C: CrcEngine>(
         &mut self,
         crc: &mut C,
@@ -197,11 +197,11 @@ impl<W: TxWire> TxEngine<W> {
     }
 
     /// Gathered form of [`stage`](Self::stage): the payload is `spans`
-    /// concatenated in order (sec 5.2 profile reads; a plain reply is the
+    /// concatenated in order (protocol sec 4.2 profile reads; a plain reply is the
     /// one-span case). A payload the staging buffer does not take is
     /// snapshotted through the CRC engine's stable buffer behind the header -
     /// wire and CRC both stream the one contiguous snapshot, so a scattered
-    /// read costs the same single copy as a plain read (sec 4.2).
+    /// read costs the same single copy as a plain read (transport sec 4).
     #[rustc_align(4)]
     pub fn stage_gather<C: CrcEngine>(
         &mut self,
@@ -223,10 +223,10 @@ impl<W: TxWire> TxEngine<W> {
         // `covered_len(len)` without the round trip through the u8 `LEN`.
         let cov = Header::SIZE + total;
         let b = self.buf.bytes_mut();
-        b[0] = wire::ALIGN_BYTE;
+        b[0] = wire::ANCHOR_BYTE;
         b[1] = id;
         b[2] = len;
-        b[INST_AT] = Inst::status(result, alert).0;
+        b[INST_AT] = Inst::status(result, alert).as_byte();
         if !self.copy_small(spans, total) {
             return self.stage_snapshot(crc, spans, alert);
         }
@@ -239,13 +239,13 @@ impl<W: TxWire> TxEngine<W> {
             len: (cov & !1) as u16,
         };
         // An odd covered span feeds its even bulk and leaves the last byte
-        // for the software fold at patch (sec 3.2).
+        // for the software fold at patch.
         self.tail = (cov & 1 == 1).then(|| self.buf.bytes().as_ptr().wrapping_add(cov - 1));
         self.finish_stage(alert);
         Ok(())
     }
 
-    /// The snapshot half of [`stage_gather`](Self::stage_gather) (sec 4.2):
+    /// The snapshot half of [`stage_gather`](Self::stage_gather) (transport sec 4):
     /// the payload is copied ONCE into the engine's stable buffer, the header
     /// staged in the reply buffer is written in front of it, and both the
     /// wire arm and the CRC feed stream the snapshot, so the CRC covers the
@@ -268,16 +268,13 @@ impl<W: TxWire> TxEngine<W> {
         let cov = wire::covered_len(self.buf.bytes()[2]);
         // The feed starts on an even address: below an odd base, on a byte
         // kept 0, which leaves CRC-16/ARC from 0 unchanged as the ALIGN byte
-        // does (sec 3.2).
+        // does.
         let lead = base.addr() & 1;
         // SAFETY: the header and the byte below an odd base are the caller's
         // in the engine's buffer (trait contract).
         unsafe {
             base.sub(lead).write(0);
-            base.write(hdr as u8);
-            base.add(1).write((hdr >> 8) as u8);
-            base.add(2).write((hdr >> 16) as u8);
-            base.add(INST_AT).write((hdr >> 24) as u8);
+            tinyslice::write_le_bytes(base, hdr, Header::SIZE);
         }
         self.body = Arm::Ext {
             ptr: base.wrapping_add(1),
@@ -289,7 +286,7 @@ impl<W: TxWire> TxEngine<W> {
         };
         // The fold byte is read at patch time, not here: the snapshot copy
         // may still be streaming - by the patch boundary it has long
-        // completed (sec 4.2).
+        // completed (transport sec 4).
         self.tail = ((cov + lead) & 1 == 1).then(|| base.cast_const().wrapping_add(cov - 1));
         self.finish_stage(alert);
         Ok(())
@@ -313,7 +310,7 @@ impl<W: TxWire> TxEngine<W> {
     fn copy_small(&mut self, spans: &[*const [u8]], total: usize) -> bool {
         if total <= SMALL_COPY_MAX {
             let pay = self.buf.payload_mut();
-            if let ([s], [d0, d1, ..]) = (spans, &mut *pay) {
+            if let ([s], Some(d)) = (spans, pay.first_chunk_mut::<2>()) {
                 // A plain reply, branched by length so acks and single bytes
                 // skip the loop. Every two-byte field sits at an even
                 // address, so an odd pair covers none.
@@ -324,23 +321,29 @@ impl<W: TxWire> TxEngine<W> {
                 unsafe {
                     match s.len() {
                         0 => {}
-                        1 => *d0 = p.read(),
+                        1 => d[0] = p.read(),
                         _ if p.addr() & 1 == 0 => {
-                            let v = p.cast::<u16>().read_volatile();
-                            [*d0, *d1] = v.to_ne_bytes();
+                            tinyslice::put_le_bytes(d, p.cast::<u16>().read_volatile().into());
                         }
-                        _ => [*d0, *d1] = [p.read(), p.add(1).read()],
+                        _ => *d = [p.read(), p.add(1).read()],
                     }
                 }
             } else {
-                // Byte stores: `copy_from_slice` per span is a memcpy call.
-                let bytes = spans.iter().flat_map(|s| {
-                    let p = s.cast::<u8>();
-                    // SAFETY: `i` is inside the span (`Payload::new`).
-                    (0..s.len()).map(move |i| unsafe { p.add(i).read() })
-                });
-                for (d, s) in pay.iter_mut().zip(bytes) {
-                    *d = s;
+                const { assert!(SMALL_COPY_MAX <= WORD_COPY) };
+                let mut d = pay.as_mut_ptr();
+                for s in spans {
+                    // SAFETY: each span is readable for its length
+                    // (`Payload::new`), and the spans total at most
+                    // SMALL_COPY_MAX bytes, which the payload slot's
+                    // WORD_COPY bytes hold.
+                    unsafe {
+                        tinyslice::copy_nonoverlapping_at_most::<u8, SMALL_COPY_MAX>(
+                            s.cast::<u8>(),
+                            d,
+                            s.len(),
+                        );
+                        d = d.add(s.len());
+                    }
                 }
             }
             return true;
@@ -362,17 +365,17 @@ impl<W: TxWire> TxEngine<W> {
     }
 
     /// Finalize and start: optional result override (chain reclaim's
-    /// predecessor-silent, sec 6) rewrites INST, then break + the body arm
+    /// predecessor-silent, protocol sec 5) rewrites INST, then break + the body arm
     /// with the CRC feed behind it. The CRC value lands later, at the
     /// boundary before the CRC arm ([`on_arm_complete`]) - the wire starts
-    /// before the CRC is known so the engine chews in parallel (sec 4.2).
+    /// before the CRC is known so the engine chews in parallel (transport sec 4).
     pub fn trigger<C: CrcEngine>(&mut self, crc: &mut C, over: Option<ResultCode>) {
         if !matches!(self.state, State::Staged { .. }) {
             debug_assert!(false, "trigger without a staged frame");
             return;
         }
         if let Some(r) = over {
-            let inst = Inst::status(r, self.alert).0;
+            let inst = Inst::status(r, self.alert).as_byte();
             match self.body {
                 // SAFETY: a snapshot body starts one past its frame base in
                 // the engine's stable buffer (`stage_gather`).
@@ -440,7 +443,7 @@ impl<W: TxWire> TxEngine<W> {
         match value {
             Some(v) => {
                 // Fold the un-fed trailing covered byte, if the span was odd
-                // (sec 3.2) -- the only software CRC on the servo. SAFETY: the
+                // -- the only software CRC on the servo. SAFETY: the
                 // pointer targets the frame buffer or the engine's snapshot,
                 // both stable for this exchange; any snapshot copy completed
                 // arms ago (transfer ordering).

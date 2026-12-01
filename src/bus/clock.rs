@@ -1,4 +1,4 @@
-//! Clock-discipline sub-driver (`docs/osc-native-protocol.md` sec 9.3): the
+//! Clock-discipline sub-driver (protocol sec 8.3): the
 //! MGMT CAL break-train ruler and the trim loop it feeds.
 //!
 //! Pure state machine: the composite owns the deadline provider and drives
@@ -8,7 +8,7 @@
 
 use super::trim::TrimLoop;
 
-/// CAL per-gap accept gate (sec 9.3), right-shift of the announced gap
+/// CAL per-gap accept gate (protocol sec 8.3), right-shift of the announced gap
 /// (1/16 ~ 6%): wider than any legal clock offset (the HSITRIM throw is
 /// +/-3.4%), far under a missed or spurious break.
 const TRIM_GATE_SHIFT: u32 = 4;
@@ -18,7 +18,7 @@ const TRIM_GATE_SHIFT: u32 = 4;
 /// needs a deadline backstop like any busy-wait).
 const CAL_WATCHDOG_GAPS: u32 = 2;
 
-/// A live MGMT CAL break train (sec 9.3): the host's crystal spaces the breaks,
+/// A live MGMT CAL break train (protocol sec 8.3): the host's crystal spaces the breaks,
 /// and the detector's hardware stamps measure that ruler with the local
 /// clock. Every stamp carries the same detector offset, which cancels in
 /// the difference; what survives is clock skew plus DMA arbitration jitter.
@@ -34,7 +34,7 @@ struct CalRun {
 }
 
 pub struct ClockDiscipline {
-    // MGMT CAL (sec 9.3): a dispatched-but-not-started train (the announce),
+    // MGMT CAL (protocol sec 8.3): a dispatched-but-not-started train (the announce),
     // the live train, and a completed measurement (err, span) awaiting the
     // main loop's `poll_clock_trim`.
     pub(super) pending_cal: Option<(u16, u8)>,
@@ -58,7 +58,7 @@ impl ClockDiscipline {
         self.cal.is_some() || self.pending_cal.is_some()
     }
 
-    /// One CAL ruler mark (sec 9.3): a break's hardware `stamp`, taken in
+    /// One CAL ruler mark (protocol sec 8.3): a break's hardware `stamp`, taken in
     /// wire order at any later service `now`. A gap is the 16-bit stamp
     /// difference, exact while its error against the announced gap stays
     /// inside +/-2^15 ticks, which the per-gap gate implies for gaps up to

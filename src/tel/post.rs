@@ -5,7 +5,7 @@ use osc_servo_core::tel::Chunks;
 
 use super::*;
 
-/// Bus-side half (protocol sec 5.6): a committed nonzero `tel_count` write
+/// Bus-side half (protocol sec 4.4): a committed nonzero `tel_count` write
 /// arms a burst, and the bus lends the kernel the lane at the arming ack's
 /// release, or at the arm when no ack follows. The servo owns the line from
 /// there to the LAST frame: the bus serves nothing until it takes the lane
@@ -34,7 +34,7 @@ impl TelPost {
 
     /// The arm is over (refused, its lend dropped, or its LAST frame off
     /// the wire): `tel_count` reads 0, so it reads nonzero only while a
-    /// burst is armed or streams (protocol sec 5.6). Bus side, outside any
+    /// burst is armed or streams (protocol sec 4.4). Bus side, outside any
     /// table borrow: the bus is CONTROL's writer.
     pub(crate) fn end(&mut self) {
         self.table

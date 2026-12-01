@@ -29,7 +29,7 @@ fn units_of(src: usize, dst: usize, len: usize) -> (Plan, Vec<Unit>) {
     units(src, &p, len, |at, w| {
         v.push(Unit {
             at,
-            width: w as usize,
+            width: w,
             dma: false,
         })
     });

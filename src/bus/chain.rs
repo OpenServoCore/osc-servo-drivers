@@ -1,16 +1,16 @@
-//! Reply sequencing for every reply (`docs/osc-native-protocol.md` sec 6, sec 7).
+//! Reply sequencing for every reply (protocol sec 5, sec 6).
 //!
 //! Pure state machine: the composite owns the deadline provider and drives
 //! this with plain ticks. Every reply is deadline-triggered >= reply gap after the
 //! frame it answers; a GREAD chain slot `k > 0` additionally waits for `k`
 //! predecessor status frames, each with a reclaim window so a silent
-//! predecessor can't collapse the tail (sec 6). A unicast reply is just slot 0.
+//! predecessor can't collapse the tail (protocol sec 5). A unicast reply is just slot 0.
 
 use osc_protocol::wire;
 
 use crate::traits::bus::tick_reached;
 
-/// An error status carries no payload (sec 5.3), whatever the read asked for.
+/// An error status carries no payload (protocol sec 4.3), whatever the read asked for.
 const ERROR_FOOTPRINT: u16 = wire::footprint(wire::len_for(0)) as u16;
 
 /// What the chain wants from the composite after an event.
@@ -19,7 +19,7 @@ pub enum ChainOut {
     /// Arm the chain deadline at this absolute tick.
     Wait(u32),
     /// Start the staged reply now. `predecessor_silent` sets the status error
-    /// field (sec 6): true when any reclaim window expired during this chain.
+    /// field (protocol sec 5): true when any reclaim window expired during this chain.
     Trigger {
         predecessor_silent: bool,
     },
@@ -42,7 +42,7 @@ enum State {
 
 pub struct Chain {
     state: State,
-    // Baud is fixed for a chain, so these are captured once at staging (sec 7).
+    // Baud is fixed for a chain, so these are captured once at staging (protocol sec 6).
     reply_gap: u32,
     reclaim: u32,
     allowance: u32,
@@ -70,7 +70,7 @@ impl Chain {
         !matches!(self.state, State::Idle)
     }
 
-    /// Awaiting predecessor status frames (sec 6): a predecessor's break is
+    /// Awaiting predecessor status frames (protocol sec 5): a predecessor's break is
     /// expected, so the composite suspends its reclaim window on that break
     /// instead of killing the staged reply.
     pub fn waiting(&self) -> bool {
@@ -84,7 +84,7 @@ impl Chain {
 
     /// Own reply staged at `now` for `slot` (0 = unicast or first chain
     /// slot) after the instruction frame ended at `end`. `reclaim` covers a
-    /// predecessor's trigger -> break lead only (sec 6 keys reclaim off the
+    /// predecessor's trigger -> break lead only (protocol sec 5 keys reclaim off the
     /// break, so the default stays baud-independent); `allowance` bounds how
     /// long an observed break suspends reclaim while its frame plays out.
     /// `peer_footprint` sizes a predecessor's OK status when the GREAD does.
@@ -104,11 +104,11 @@ impl Chain {
         self.allowance = allowance;
         self.peer_footprint = peer_footprint;
         if slot == 0 {
-            // sec 7: reply >= reply gap after the instruction end, like a unicast read.
+            // protocol sec 6: reply >= reply gap after the instruction end, like a unicast read.
             self.state = State::Pending { silent: false };
             ChainOut::Wait(end.wrapping_add(reply_gap))
         } else {
-            // sec 6: wait for `slot` predecessors; the reclaim guards slot 0's own
+            // protocol sec 5: wait for `slot` predecessors; the reclaim guards slot 0's own
             // trigger, counted from the later of that trigger (end +
             // reply_gap) and this slot's readiness: a backlog delays every
             // servo alike, so a predecessor ready as late as this slot still
@@ -123,7 +123,7 @@ impl Chain {
         }
     }
 
-    /// A break landed on the wire while we hold a staged reply. sec 6: reclaim
+    /// A break landed on the wire while we hold a staged reply. protocol sec 5: reclaim
     /// fires only when a predecessor produces *no break* within its window --
     /// a break means it is alive, so the window suspends for the bounded
     /// frame allowance while its frame plays out. The frame's completion
@@ -159,7 +159,7 @@ impl Chain {
                     ChainOut::Wait(end.wrapping_add(self.reply_gap).wrapping_add(self.reclaim))
                 }
             }
-            // Idle or already pending: a stale snoop, normal (sec 6).
+            // Idle or already pending: a stale snoop, normal (protocol sec 5).
             _ => ChainOut::None,
         }
     }
@@ -173,7 +173,7 @@ impl Chain {
                 }
             }
             State::Waiting { remaining, .. } => {
-                // Reclaim expiry: this predecessor was silent (sec 6).
+                // Reclaim expiry: this predecessor was silent (protocol sec 5).
                 let remaining = remaining.saturating_sub(1);
                 if remaining == 0 {
                     self.state = State::Idle;

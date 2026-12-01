@@ -1,5 +1,5 @@
 use osc_protocol::frame::Header;
-use osc_protocol::tel::encode_stream_head;
+use osc_protocol::tel::stream_head;
 use osc_protocol::wire::{self, CHAR_BIT_TIMES, Inst, ResultCode};
 use osc_servo_abi::table::telemetry::tick_flag;
 use osc_servo_core::kernel::TICK_HZ;
@@ -112,9 +112,9 @@ impl<P: Providers> TelLane<P> {
         let flags = self.table.get(t::TICK_FLAGS);
         img[ID_AT] = self.id;
         img[LEN_AT] = wire::len_for((cov - Header::SIZE) as u8);
-        img[INST_AT] = Inst::status(ResultCode::Stream, flags & tick_flag::FAULT != 0).0;
+        img[INST_AT] = Inst::status(ResultCode::Stream, flags & tick_flag::FAULT != 0).as_byte();
         let last = rows == self.remaining as usize;
-        encode_stream_head(self.seq, last, tick, &mut img[Header::SIZE..]);
+        img[Header::SIZE..ROWS_AT].copy_from_slice(&stream_head(self.seq, last, tick));
         // The DMA reaches the CRC (cov - 2) byte-times after the arm, a
         // tick behind the break; the patch is a tick behind the bank.
         let ticks = ((cov - CRC_LEN) as u32 * TICKS_PER_BYTE_Q16) >> 16;
@@ -150,16 +150,7 @@ impl<P: Providers> TelLane<P> {
             const { assert!(ROW_BYTES_MAX / 2 <= 3 * 2) };
             let s = core::ptr::with_exposed_provenance::<u16>(self.plan.cpu.src);
             let d = core::ptr::with_exposed_provenance_mut::<u16>(wr + self.plan.cpu.at as usize);
-            let n = self.plan.cpu.units;
-            if n != 0 {
-                d.write_volatile(s.read_volatile());
-                if n != 1 {
-                    d.add(1).write_volatile(s.add(1).read_volatile());
-                    if n != 2 {
-                        d.add(2).write_volatile(s.add(2).read_volatile());
-                    }
-                }
-            }
+            tinyslice::copy_nonoverlapping_at_most::<u16, 3>(s, d, self.plan.cpu.units as usize);
         }
         self.wr = wr + self.plan.row as usize;
         self.n += 1;

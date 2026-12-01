@@ -4,7 +4,7 @@
 use super::*;
 use crate::bus::snapshot::{self, Beat, Buf};
 use crate::mocks::bus::aligned_copy;
-use osc_protocol::crc::{osc_crc, osc_crc_continue};
+use osc_protocol::crc::{checksum as osc_crc, update as osc_crc_continue};
 use osc_protocol::wire::Id;
 use osc_servo_core::traits::Payload;
 use std::boxed::Box;
@@ -116,8 +116,7 @@ fn reference(id: u8, result: ResultCode, alert: bool, data: &[u8]) -> Vec<u8> {
     let mut b = FrameBuf::<{ wire::MAX_PAYLOAD as usize + 8 }>::new();
     b.start(Id::new(id), Inst::status(result, alert));
     b.payload_mut()[..data.len()].copy_from_slice(data);
-    b.finish(data.len() as u8);
-    b.seal().to_vec()
+    b.finish(data.len()).unwrap().seal().to_vec()
 }
 
 /// Drive a staged frame to completion, returning the arm outcomes. The one
@@ -189,7 +188,7 @@ fn small_copy_reply_matches_sealed_reference() {
     assert_eq!(s.iter().map(Vec::len).collect::<Vec<_>>(), vec![5, 2]);
     assert_eq!(*s.last().unwrap(), reference[reference.len() - 2..]);
     assert_eq!(wire_bytes(&log), reference[1..]);
-    let inst = Inst(wire_bytes(&log)[2]);
+    let inst = Inst::from_byte(wire_bytes(&log)[2]);
     assert!(inst.is_status());
     assert!(inst.alert());
 }
@@ -199,7 +198,7 @@ fn small_odd_zero_copy_streams_whole_payload() {
     let (mut eng, log) = engine();
     let mut crc = FakeCrc::new();
     // 3 even-addressed bytes: above SMALL_COPY_MAX -> snapshot; the odd
-    // last byte is folded into the CRC in software (sec 3.2), not moved into
+    // last byte is folded into the CRC in software, not moved into
     // a tail arm.
     let data = Aligned([0xDE, 0xAD, 0xBE, 0]);
     eng.stage(&mut crc, 1, ResultCode::Ok, true, pay(&data.0[..3]))
@@ -212,7 +211,7 @@ fn small_odd_zero_copy_streams_whole_payload() {
     assert_eq!(s.iter().map(Vec::len).collect::<Vec<_>>(), vec![6, 2]);
     assert_eq!(*s.last().unwrap(), reference[reference.len() - 2..]);
     assert_eq!(wire_bytes(&log), reference[1..]);
-    let inst = Inst(wire_bytes(&log)[2]);
+    let inst = Inst::from_byte(wire_bytes(&log)[2]);
     assert!(inst.is_status());
     assert!(inst.alert());
 }
@@ -223,7 +222,7 @@ fn odd_pointer_streams_zero_copy() {
     let mut crc = FakeCrc::new();
     // Odd-addressed source above SMALL_COPY_MAX: snapshotted like any
     // other span - the chip CRC provider stages odd pointers through its
-    // copy channel (sec 5); the engine is parity-blind.
+    // copy channel (protocol sec 4); the engine is parity-blind.
     let backing = Aligned([0u8, 0xDE, 0xAD, 0xBE]);
     let data = &backing.0[1..4];
     eng.stage(&mut crc, 1, ResultCode::Ok, true, pay(data))
@@ -254,7 +253,7 @@ fn snapshot_reply_streams_in_two_arms() {
     assert_eq!(*s.last().unwrap(), reference[reference.len() - 2..]);
     assert_eq!(wire_bytes(&log), reference[1..]);
     // CRC over the covered span matches the reference flavor (the leading
-    // alignment byte is a no-op, sec 3.2).
+    // alignment byte is a no-op, protocol sec 3.2).
     let covered_len = wire::covered_len(wire::len_for(40));
     let crc = u16::from_le_bytes([s[1][0], s[1][1]]);
     assert_eq!(osc_crc(&reference[..covered_len]), crc);
@@ -271,7 +270,7 @@ fn odd_snapshot_reply_folds_its_last_byte() {
     let log = log.borrow();
     let s = sends(&log);
     // Odd payload streams whole; its last byte reaches the CRC via the
-    // software fold at patch time (sec 3.2), so the wire CRC still matches
+    // software fold at patch time, so the wire CRC still matches
     // the byte-wise reference.
     assert_eq!(s.iter().map(Vec::len).collect::<Vec<_>>(), vec![44, 2]);
     let reference = reference(5, ResultCode::Ok, false, &data.0);
@@ -283,7 +282,7 @@ fn odd_snapshot_reply_folds_its_last_byte() {
 fn gather_matches_sealed_reference_of_concat() {
     let (mut eng, log) = engine();
     let mut crc = FakeCrc::new();
-    // Three spans, odd interior lengths (no parity constraint, sec 5.2): the
+    // Three spans, odd interior lengths (no parity constraint, protocol sec 4.2): the
     // wire must carry exactly the concatenation.
     let a = Aligned([0x10, 0x11, 0x12, 0]);
     let b = Aligned([0x20, 0]);
@@ -444,7 +443,7 @@ fn every_gather_row_streams_the_reference_frame() {
     }
 }
 
-/// CH6 is the TEL lane's while the engine is lent (sec 5.6), and the
+/// CH6 is the TEL lane's while the engine is lent (protocol sec 4.4), and the
 /// snapshot arms it with whole-register writes and no critical section:
 /// a lent engine must refuse a read before touching the copy channel.
 #[test]
@@ -484,7 +483,7 @@ fn override_rewrites_inst_and_crc_still_validates() {
     run(&mut eng, &mut crc, Some(ResultCode::PredecessorSilent));
     let log = log.borrow();
     let wire_out = wire_bytes(&log);
-    let inst = Inst(wire_out[2]);
+    let inst = Inst::from_byte(wire_out[2]);
     assert_eq!(inst.result(), Some(ResultCode::PredecessorSilent));
     let covered_len = wire::covered_len(wire::len_for(40));
     let crc = u16::from_le_bytes([wire_out[covered_len - 1], wire_out[covered_len]]);
@@ -549,7 +548,7 @@ fn inst_override_lands_in_the_snapshot() {
     eng.stage(&mut crc, 9, ResultCode::Ok, false, pay(&data.0))
         .unwrap();
     run(&mut eng, &mut crc, Some(ResultCode::PredecessorSilent));
-    let inst = Inst::status(ResultCode::PredecessorSilent, false).0;
+    let inst = Inst::status(ResultCode::PredecessorSilent, false).as_byte();
     assert_eq!(crc.snap.0[3], inst);
     let log = log.borrow();
     let reference = reference(9, ResultCode::PredecessorSilent, false, &data.0);

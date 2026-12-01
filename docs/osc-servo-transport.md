@@ -3,8 +3,8 @@
 The servo-side transport of the osc-native protocol: how a sub-$0.20 MCU
 with no input capture and no crystal turns break-framed wire traffic into
 dispatched instructions and on-grid replies. Companion pillars:
-`osc-native-protocol.md` (the wire; sec 3.4 is the two-signal fault
-contract), `driver-pattern.md` (the layering). `[Fn]` cites the measured
+the protocol specification (the wire; protocol sec 3.4 is the two-signal
+fault contract), `driver-pattern.md` (the layering). `[Fn]` cites the measured
 foundation in `osc-native-protocol.md` sec 11.
 
 Code is authoritative; when this doc and the code disagree, fix the doc.
@@ -44,7 +44,7 @@ Every hardware resource the transport touches, and its duty cycle:
 | DMA1 CH1        | ADC sample set -> the control table's tick block; DMA HIGH (wins HIGH ties by channel number); no interrupt from the scans, the kernel polls TC; its vector serves the shunt burst's HT and TC | zero CPU |
 | ADC             | the injected group's end (JEOC) vector = motor kernel tick, alone at PFIC HIGH outside a shunt burst | 14-40 us body (rest to moving) |
 | PC0 CNF         | AF open-drain for good: the servo only pulls low, the host pull-up (and the board keeper) holds mark (protocol sec 2) | set once at init |
-| main loop       | deferred reboot poll + rescue line sampler (protocol sec 9.1: line pin + CH5 NDTR + own-TX state under one bus mask per wfi wake, the window restarting while the servo transmits - the break detector fires once per span, a break-length in, so the slow loop is the only observer of a pulse's length) | cold path; sampler ~0.3 us/wake |
+| main loop       | deferred reboot poll + rescue line sampler (protocol sec 8.1: line pin + CH5 NDTR + own-TX state under one bus mask per wfi wake, the window restarting while the servo transmits - the break detector fires once per span, a break-length in, so the slow loop is the only observer of a pulse's length) | cold path; sampler ~0.3 us/wake |
 
 PFIC preemption is two-level (IPRIOR bit 7; bit 6 orders pending vectors
 within a level). The motor kernel (ADC = 29) is alone at HIGH outside a
@@ -67,7 +67,7 @@ server, so each us of bus work costs 1 / (1 - U) us of latency, U being
 the kernel's share of the CPU (36% at rest, 67% while moving). A bus
 body that runs while the kernel ticks simply finishes later, and a
 reply may pause between its arms for about one kernel body (protocol
-sec 4.2). RESPONSE_DEADLINE (1 ms default, protocol sec 7) bounds the
+sec 6). RESPONSE_DEADLINE (protocol sec 6; 1 ms by default) bounds the
 result. The hazards of being preemptible are closed in the bus code:
 each TX arm clears TC before its DMA starts, the projections read the
 ring cursor before the clock (sec 5.1), and a committed CONFIG write
@@ -182,8 +182,7 @@ and ISR-entry overheads.
 6. **Copy-once TX.** Reply payloads are DMA-snapshotted once (word
    beats, ~0.125 us per 4 B, fire-and-forget, the CPU copying the ends)
    and streamed from the snapshot by both the wire and the CRC - every
-   field whole for the price of one copy hidden under reply gap
-   (protocol sec 4.2).
+   field whole for the price of one copy hidden under reply gap.
 7. **One comparator, muxed.** Every deadline (framer A/B/covered, chain
    trigger, rescue) folds onto SysTick CMP with pend-on-past semantics;
    the drain loop consumes every slot due at the same wake.
@@ -215,7 +214,7 @@ The break wake carries neither position nor time. It is a pure wake, and
 its handler does only the bounded wire work: staged-reply kill (from
 which broadcast-ENUM replies are exempt - colliding is their contract,
 and they ride a UID-keyed slot delay so twin matchers don't collide in
-undetectable unison, protocol sec 9.2) and chain suspend. Every aim and
+undetectable unison, protocol sec 8.2) and chain suspend. Every aim and
 estimate is instead projected from live ring state at each resolve:
 
 ```
@@ -317,7 +316,7 @@ three gaps, both latch orders, at budget),
 Corruption recovery is bounded: a corrupted LEN mis-strides the ladder;
 the next resolution finds no `0x00` at the expected anchor (or the frame
 fails CRC) -> drop + count, and the ladder re-verifies at every following
-boundary. Anchors are parity-free (protocol sec 3.2), so recovery needs no
+boundary. Anchors are parity-free, so recovery needs no
 ring reload, only the next break's arrival. Loss is bounded to ≤ 2 frames
 per corruption event; the host's timeout+retry contract closes the loop.
 
@@ -348,7 +347,7 @@ be staged behind the CRC verdict:
   applies the whole buffer; MGMT reboots), so the CRC is checked FIRST
   and dispatch runs only on a pass. Rare, short frames - the ~2 us
   blocking CRC poll is affordable where staging isn't possible.
-- **Unsolicited - TEL bursts (protocol sec 5.6).** The one place the
+- **Unsolicited - TEL bursts (protocol sec 4.4).** The one place the
   servo transmits without an instruction on the wire. A committed
   nonzero `tel_count` arms it; the host is silent by contract until the
   LAST-flagged frame, so the TX lane, the CRC engine and DMA1 CH6 (the
@@ -487,7 +486,7 @@ on an idle line; zero false breaks from frame data or faster-baud garble
 
 ## 8. Clock discipline
 
-Chain snoop is servo->servo (protocol sec 9.3): slot k>0 times its reply off
+Chain snoop is servo->servo (protocol sec 8.3): slot k>0 times its reply off
 the predecessor's snooped status frame, so the clock budget is
 pairwise-HSI - two uncalibrated RC oscillators against each other.
 Factory spread (7k+ ppm measured across five chips) garbles snooped
@@ -520,7 +519,7 @@ CAL also rescues a railed servo.
 
 Frame traffic never trims. The host sends CAL when it detects a servo
 (at least two trains - the first identifies the chip's step effect,
-protocol sec 9.3 boot guidance), then periodically to follow thermal
+protocol sec 8.3 boot guidance), then periodically to follow thermal
 drift; a rate change needs none.
 
 The measurement feeds the `TrimLoop`: `steps = round(err / step_effect)`,
@@ -529,7 +528,7 @@ self-measured, CAL to CAL over the steps applied between (chip steps are
 nonuniform, 1.4-3.2k ppm; sanity-banded 0.8-4k). The total is applied via
 HSITRIM between frames and mirrored read-only at
 TELEMETRY `trim_steps`. Wire format and rules are normative in
-protocol sec 9.3. DES:
+protocol sec 8.3. DES:
 `tests/trim.rs` - trains converge/reject/watchdog, every mark served
 U(0, 60) us late reads within 0.1 step (`cal_ruler_ignores_wake_lag`),
 traffic stamps never reach the ruler
@@ -587,7 +586,7 @@ is 35.4 us, plain-flood 31.3 us.
 
 The shape: the reply's tail after the instruction's wire end is
 `max(serialized CPU pipeline, reply-gap grid)`. The grid is flat (12 us
-at every baud, protocol sec 7) and the estimate it hangs off is
+at every baud, protocol sec 6) and the estimate it hangs off is
 delivery-noise-free, so 0.5M/1M pings sit together - grid-bound. 2M/3M
 are pipeline-bound: the covered window shrinks below the dispatch body -
 at 3M a short frame is fully ringed before the first deadline wake even
@@ -629,7 +628,7 @@ fires - so the pipeline serializes after the frame end.
   every wake (sec 5).
 - **reply gap** - the mandated wire gap between a frame and its reply
   (12 us, fixed at every baud - host TC->release is time-domain, protocol
-  sec 7); the reply grid.
+  sec 6); the reply grid.
 - **fast path / scheduled path** - sec 5.2's split: complete-in-ring frames
   resolved from data with no clock / the newest frame timed by deadlines.
 - **starve horizon** - 64 byte-times of ring silence on a pending frame;

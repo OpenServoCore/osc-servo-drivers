@@ -1,4 +1,4 @@
-//! CAL trim under ruler noise (protocol sec 9.3): a simulated chip with a
+//! CAL trim under ruler noise (protocol sec 8.3): a simulated chip with a
 //! true per-code trim step table, measured through the real ruler and
 //! `TrimLoop`, judged on the chip's TRUE clock error and the codes it
 //! visits, never on the loop's own estimates.

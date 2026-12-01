@@ -1,4 +1,4 @@
-//! The reply snapshot's copy (protocol sec 4.2): each span moves into the
+//! The reply snapshot's copy (transport sec 4): each span moves into the
 //! snapshot buffer so that every naturally aligned field it covers is one
 //! access. The copy channel takes a span's aligned middle in beats as wide as
 //! both its ends allow; the CPU copies the ends, one natural source unit each.
@@ -7,6 +7,7 @@
 //! ends and with no error (RM sec 8.3.5), so a wrong plan ships shifted bytes
 //! under a valid CRC: [`plan`] and [`units`] are pure and pinned.
 
+use control_table::units::{load_unit, unit_width};
 use osc_protocol::frame::Header;
 use osc_protocol::wire;
 
@@ -101,14 +102,15 @@ pub const fn plan(src: usize, dst: usize, len: usize) -> Plan {
 }
 
 /// The CPU's units of `plan`'s copy of `len` bytes from address `src`, in
-/// order, as `unit(offset, width)`: every byte outside the channel's
-/// `head..mid`, at each address the widest naturally aligned unit that
-/// fits before `len`. So a byte at an odd address, a halfword at 2 mod 4,
-/// words while 4 are left, then a halfword and a byte. Each is one aligned
-/// load, so a field the CPU's part covers whole is one unit. No unit
-/// crosses `head`: every row ends the head where a wider unit could start.
+/// order, as `unit(offset, width in bytes)`: every byte outside the
+/// channel's `head..mid`, at each address the widest naturally aligned unit
+/// that fits before `len` ([`unit_width`]). So a byte at an odd address, a
+/// halfword at 2 mod 4, words while 4 are left, then a halfword and a byte.
+/// Each is one aligned load, so a field the CPU's part covers whole is one
+/// unit. No unit crosses `head`: every row ends the head where a wider unit
+/// could start.
 #[inline(always)]
-pub fn units(src: usize, plan: &Plan, len: usize, mut unit: impl FnMut(usize, Beat)) {
+pub fn units(src: usize, plan: &Plan, len: usize, mut unit: impl FnMut(usize, usize)) {
     let mut i = 0;
     loop {
         if i == plan.head {
@@ -117,16 +119,9 @@ pub fn units(src: usize, plan: &Plan, len: usize, mut unit: impl FnMut(usize, Be
         if i >= len {
             return;
         }
-        let (a, left) = (src + i, len - i);
-        let w = if a & 1 != 0 || left < 2 {
-            Beat::Byte
-        } else if a & 2 != 0 || left < 4 {
-            Beat::Half
-        } else {
-            Beat::Word
-        };
+        let w = unit_width(src + i, len - i);
         unit(i, w);
-        i += w as usize;
+        i += w;
     }
 }
 
@@ -174,39 +169,17 @@ pub unsafe fn gather(
     }
 }
 
-/// [`units`] carried out: one volatile load each, so a field is read whole
-/// even with the kernel preempting the copy; one store where the
-/// destination is aligned for it, else byte stores.
+/// [`units`] carried out by [`load_unit`]: one volatile load each, so a
+/// field is read whole even with the kernel preempting the copy.
 ///
 /// # Safety
 /// `src` readable and `dst` writable for `len` bytes.
 #[inline(always)]
 unsafe fn cpu_copy(dst: *mut u8, src: *const u8, plan: &Plan, len: usize) {
     units(src.addr(), plan, len, |i, w| {
-        // SAFETY: `units` stays inside `len` and aligns each load to its width;
-        // a typed store is taken only at an address aligned for it.
-        unsafe {
-            let (s, d) = (src.add(i), dst.add(i));
-            let mut v = match w {
-                Beat::Word => s.cast::<u32>().read_volatile(),
-                Beat::Half => s.cast::<u16>().read_volatile() as u32,
-                Beat::Byte => s.read_volatile() as u32,
-            };
-            if d.addr() & (w as usize - 1) == 0 {
-                match w {
-                    Beat::Word => d.cast::<u32>().write(v),
-                    Beat::Half => d.cast::<u16>().write(v as u16),
-                    Beat::Byte => d.write(v as u8),
-                }
-            } else {
-                let mut k = 0;
-                while k < w as usize {
-                    d.add(k).write(v as u8);
-                    v >>= 8;
-                    k += 1;
-                }
-            }
-        }
+        // SAFETY: `units` stays inside `len` and aligns each unit at `src`
+        // to its width; the snapshot buffer is the copy's alone.
+        unsafe { load_unit(dst.add(i), src.add(i), w) }
     });
 }
 

@@ -4,7 +4,7 @@
 //! every deadline the mux computes is exercised end to end.
 
 use crate::test_support::WholeTable;
-use osc_protocol::reply::FrameBuf;
+use osc_protocol::buf::FrameBuf;
 use osc_protocol::wire::{self, Id, Inst, MgmtOp, Opcode, ResultCode};
 use osc_servo_abi::table::CONTROL_BASE_ADDR;
 use osc_servo_abi::table::config::addr::common::ID as ID_ADDR;
@@ -34,16 +34,14 @@ fn instruction(id: u8, op: Opcode, flags: u8, payload: &[u8]) -> std::vec::Vec<u
     let mut b = FrameBuf::<64>::new();
     b.start(Id::new(id), Inst::instruction(op, flags));
     b.payload_mut()[..payload.len()].copy_from_slice(payload);
-    b.finish(payload.len() as u8);
-    b.seal().to_vec()
+    b.finish(payload.len()).unwrap().seal().to_vec()
 }
 
 fn status(id: u8, result: ResultCode, data: &[u8]) -> std::vec::Vec<u8> {
     let mut b = FrameBuf::<64>::new();
     b.start(Id::new(id), Inst::status(result, false));
     b.payload_mut()[..data.len()].copy_from_slice(data);
-    b.finish(data.len() as u8);
-    b.seal().to_vec()
+    b.finish(data.len()).unwrap().seal().to_vec()
 }
 
 // --- drivers --------------------------------------------------------------
@@ -142,7 +140,7 @@ fn last_reply(wire: &FakeWire) -> (u8, Inst, std::vec::Vec<u8>) {
     }
     let id = bytes[0];
     let len = bytes[1];
-    let inst = Inst(bytes[2]);
+    let inst = Inst::from_byte(bytes[2]);
     let p = wire::payload_len(len) as usize;
     (id, inst, bytes[3..3 + p].to_vec())
 }
@@ -337,7 +335,7 @@ fn s7_corrupt_crc_drops_with_no_reply() {
 
 #[test]
 fn s8_odd_anchor_round_trips() {
-    // Anchor parity is irrelevant (sec 3.2 self-aligning feed): an odd-anchored
+    // Anchor parity is irrelevant (the self-aligning feed): an odd-anchored
     // frame validates and replies like any other.
     let h = Harness::new();
     let mut bus = h.build(ID, RATE, 60);
@@ -454,7 +452,7 @@ fn rescued(h: &Harness) -> bool {
     h.baud.applied().last() == Some(&BaudRate::B500000)
 }
 
-/// sec 9.1 rescue is the main-loop line sampler's declaration (the break
+/// protocol sec 8.1 rescue is the main-loop line sampler's declaration (the break
 /// detector wakes once per span, so no wake can measure a pulse's length):
 /// low samples spanning `RESCUE_LOW_US` with the ring frozen switch to the
 /// rescue rate and resync at the provably-still cursor.
@@ -478,7 +476,7 @@ fn s10_rescue_break_switches_to_500k_and_resyncs() {
     assert_eq!(h.deadline.armed(), None);
 }
 
-/// sec 9.1: traffic moves the ring, so a line that reads low at every sample
+/// protocol sec 8.1: traffic moves the ring, so a line that reads low at every sample
 /// while bytes keep arriving is never a pulse.
 #[test]
 fn s10_ring_progress_restarts_the_rescue_window() {
@@ -493,7 +491,7 @@ fn s10_ring_progress_restarts_the_rescue_window() {
     assert!(!rescued(&h));
 }
 
-/// sec 9.1 own TX: HDSEL keeps the servo's own bytes out of the ring, so
+/// protocol sec 8.1 own TX: HDSEL keeps the servo's own bytes out of the ring, so
 /// samples landing on their low bits find the ring frozen. A sample taken
 /// while the reply streams restarts the window, so a TX release between
 /// two low samples leaves no window to inherit; a real hold after the TX
@@ -578,7 +576,7 @@ fn s11_break_after_covered_kills_staged_reply() {
     assert_eq!(&data[..2], &[0x34, 0x12]);
 }
 
-/// sec 9.2 exemption to s11's wire-safety kill: a broadcast-ENUM reply's job is
+/// protocol sec 8.2 exemption to s11's wire-safety kill: a broadcast-ENUM reply's job is
 /// to collide -- a peer matcher's leading break (its 0x00 ringing right
 /// behind our frame, exactly the s11 kill evidence) must NOT kill the staged
 /// reply, or the wire carries one clean frame, the walk records a unique
@@ -611,7 +609,7 @@ fn enum_reply_survives_a_peer_matchers_break() {
 
     // The staged reply survives and fires -- colliding energy on a real
     // wire, the signal the walk descends on. The trigger sits up to
-    // SLOTS-1 byte-times out (sec 9.2 slot draw), behind the peer break's
+    // SLOTS-1 byte-times out (protocol sec 8.2 slot draw), behind the peer break's
     // starving-header rechecks -- drain generously.
     let mut guard = 0;
     while !h.wire.started() && h.deadline.armed().is_some() && guard < 64 {
@@ -629,7 +627,7 @@ fn enum_reply_survives_a_peer_matchers_break() {
     assert_eq!(data.len(), 16, "the full UID ships");
 }
 
-/// sec 9.2 slot delay: an ENUM reply's trigger rides reply gap + a slot draw --
+/// protocol sec 8.2 slot delay: an ENUM reply's trigger rides reply gap + a slot draw --
 /// `(folded uid CRC ^ tick) & (SLOTS-1)` byte-times -- so cycle-identical
 /// twin matchers can't answer in unison (a sub-bit-aligned superposition of
 /// near-equal frames reads back as ONE clean frame). The default
@@ -1004,7 +1002,7 @@ fn foreign_frame_moves_the_ladder_on_good_and_bad_crc() {
 }
 
 /// Broadcast is not foreign: a broadcast WRITE dispatches and applies,
-/// silently (sec 5).
+/// silently (protocol sec 4).
 #[test]
 fn broadcast_write_still_dispatches() {
     let h = Harness::new();
@@ -1160,7 +1158,7 @@ fn broadcast_id(mut frame: std::vec::Vec<u8>) -> std::vec::Vec<u8> {
     // Re-seal after changing the ID: [0x00][ID][LEN][INST]...
     frame[1] = Id::BROADCAST.as_byte();
     let covered = frame.len() - 2;
-    let crc = osc_protocol::crc::osc_crc(&frame[..covered]);
+    let crc = osc_protocol::crc::checksum(&frame[..covered]);
     frame[covered..].copy_from_slice(&crc.to_le_bytes());
     frame
 }
@@ -1180,7 +1178,7 @@ fn commit_and_reboot_paths() {
     // the wire; bench-caught), taken once the TX released.
     let payload = [
         MgmtOp::Reboot as u8,
-        osc_protocol::frame::Reboot::MODE_BOOTLOADER,
+        osc_protocol::frame::REBOOT_MODE_BOOTLOADER,
         3,
     ];
     let frame = instruction(ID, Opcode::Mgmt, 0, &payload);
@@ -1319,7 +1317,7 @@ fn break_service_before_drain_rechecks_and_answers() {
     assert_eq!(inst.result(), Some(ResultCode::Ok));
 }
 
-/// sec 3.4 spurious wake (a coalesced or lagged break service -- the FE-era
+/// protocol sec 3.4 spurious wake (a coalesced or lagged break service -- the FE-era
 /// level-pend re-fires produced the same shape): a wake with zero ring
 /// progress arms only the one-byte-time recheck, and evidence landing
 /// within that byte-time resolves by data -- live traffic never pays for
@@ -1449,8 +1447,8 @@ fn lagged_break_wakes_resolve_every_frame() {
 
 use crate::mocks::bus::{FakeCrc, TestProviders};
 use crate::tel::{TelChannel, TelLane};
-use osc_protocol::crc::osc_crc;
-use osc_protocol::wire::STREAM_FLAG_LAST;
+use osc_protocol::crc::checksum as osc_crc;
+use osc_protocol::tel::STREAM_FLAG_LAST;
 use osc_servo_abi::table::control::addr::tel::{TEL_CHUNK0_ADDR, TEL_COUNT};
 use osc_servo_abi::table::telemetry::addr::tick::POS;
 use osc_servo_core::ControlTableCell;
@@ -1645,7 +1643,7 @@ fn tel_lane_passes_at_the_ack_release() {
     assert_eq!(tel_count(shared), 20, "armed until the bus takes it back");
 }
 
-/// sec 5.6: the servo owns the line from the ack to LAST. A host frame
+/// protocol sec 4.4: the servo owns the line from the ack to LAST. A host frame
 /// mid-burst is ignored - no reply, the burst runs on - and the first
 /// instruction after LAST is served, the ignored one skipped, with
 /// `tel_count` already 0 from the lane's return.
@@ -1846,7 +1844,7 @@ fn tel_count_reads_zero_after_an_arm_that_is_no_row() {
 
 /// The chunks carry no table rules, so the 10 B arm block validates as
 /// a bare count: an odd chunk acks Ok, never lends, and `tel_count`
-/// reads 0 (protocol sec 5.6).
+/// reads 0 (protocol sec 4.4).
 #[test]
 fn tel_count_reads_zero_after_an_arm_with_an_odd_chunk() {
     let h = Harness::new();

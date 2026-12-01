@@ -1,12 +1,11 @@
-//! Stream-continuity RX resolver (`docs/osc-servo-transport.md` sec 5,
-//! `docs/osc-native-protocol.md` sec 4.1).
+//! Stream-continuity RX resolver (transport sec 5).
 //!
 //! Pure state machine: the composite owns the ring, deadline, and CRC
 //! providers and drives this with plain values. Anchors are DERIVED, never
 //! sampled: frames are contiguous, so `next anchor = anchor + footprint`,
 //! bootstrapped only at provably-quiet moments (boot = index 0, rescue = a
 //! still cursor). Every legal frame fits whole in the ring (258 B max vs
-//! 512 B, sec 3.1), so resolution is a pure function of ring content -- the
+//! 512 B, protocol sec 3.1), so resolution is a pure function of ring content -- the
 //! clock only schedules *when to look again* for the one frame still
 //! arriving (the frontier). A frame with bytes beyond its end is complete
 //! by construction and resolves with zero clock involvement, however late
@@ -32,7 +31,7 @@ use crate::traits::bus::tick_reached;
 
 /// A resolved frame's location in the ring: anchor index + ring-byte count,
 /// plus the wire-end estimate (`packet_end`) the reply trigger's reply gap is
-/// measured from (sec 7). Frontier frames project it from ring cadence at the
+/// measured from (protocol sec 6). Frontier frames project it from ring cadence at the
 /// covered checkpoint (late by less than a byte-time, never early); backlog
 /// frames ended in the past and carry `now` (elastic best-effort timing).
 pub struct FrameSpan {
@@ -76,11 +75,11 @@ pub enum FrameNeeds {
     Nothing,
 }
 
-// sec 4.1: header = BREAK, ID, LEN, INST; the break byte is index 0 of the
+// protocol sec 3.1: header = BREAK, ID, LEN, INST; the break byte is index 0 of the
 // frame, so the header is readable `HEADER_SPAN_BYTES` in.
 const HEADER_SPAN_BYTES: u16 = Header::SIZE as u16;
 
-// sec 3.2 / position from the stream: a real break rings an all-zero byte;
+// protocol sec 3.1 / position from the stream: a real break rings an all-zero byte;
 // the ladder expects it at the derived anchor. Anything else there is desync
 // (noise inserted/lost bytes).
 const BREAK_RING_BYTE: u8 = 0x00;
@@ -93,7 +92,7 @@ const BREAK_RING_BYTE: u8 = 0x00;
 // projection is never early, and the drift pad covers the rest.
 const BREAK_TAIL_EPS_DIV: u32 = 2;
 
-// Wire-proportional drift pad on every projection (~1.6%, sec 9.3): an
+// Wire-proportional drift pad on every projection (~1.6%): an
 // in-spec-slow transmitter can never make a projection early.
 const DRIFT_SHIFT: u32 = 6;
 
@@ -103,7 +102,7 @@ const COVERED_TAIL_BYTES: u32 = 2;
 
 // Dead-transmitter detector: a frontier whose ring made no progress for this
 // many byte-times is a sacrificed partial (host died, or a junk header's
-// footprint trapped the ladder) -- the hunt resumes one byte in (sec 3.3).
+// footprint trapped the ladder) -- the hunt resumes one byte in (protocol sec 3.3).
 // Generous by design: a live host's feeder can stall mid-frame (bench: a
 // soft-timed host's feeder bubbles paused the wire ~100 us mid-write and an
 // 8-byte horizon sacrificed live partials), waiting is free under break framing
@@ -173,7 +172,7 @@ pub struct Framer {
     frontier: Frontier,
     drops: u32,
     /// The newest break's hardware ring position, as the last wake read it
-    /// (sec 5.3); dropped once the ladder has passed it.
+    /// (transport sec 5.3); dropped once the ladder has passed it.
     stamp: Option<u16>,
 }
 
@@ -194,7 +193,7 @@ impl Framer {
         self.stamp = stamp;
     }
 
-    /// Frames dropped at transport layer 1 (sec 5.3), monotonic.
+    /// Frames dropped at transport layer 1 (protocol sec 4.3), monotonic.
     pub fn drops(&self) -> u32 {
         self.drops
     }
@@ -210,7 +209,7 @@ impl Framer {
     /// sized the stride was itself unverified, so the stride cannot be
     /// trusted. Resume the hunt one byte past the rejected anchor -- a real
     /// frame hiding inside the rejected span (e.g. behind noise) is still
-    /// found and CRC-gated (sec 3.3).
+    /// found and CRC-gated (protocol sec 3.3).
     pub fn on_frame_rejected(&mut self, anchor: u16, ring_len: usize) {
         // The fault is already counted (`crc_fail`); the hunt is recovery.
         self.hunting = true;
@@ -218,7 +217,7 @@ impl Framer {
         self.frontier = Frontier::idle();
     }
 
-    /// The composite knows a resolved frame's LEN is wrong (sec 6: a waited
+    /// The composite knows a resolved frame's LEN is wrong (protocol sec 5: a waited
     /// status the GREAD rules out): a framing drop, counted once per episode,
     /// then the hunt resumes one byte in as for a CRC reject.
     pub fn on_frame_misframed(&mut self, anchor: u16, ring_len: usize) {
@@ -291,7 +290,7 @@ impl Framer {
         // gained bytes (noise, or a sacrificed partial): HUNT -- scan forward
         // for the next plausible candidate; the CRC gates everything
         // downstream, so a wrong candidate costs nothing but the scan
-        // (sec 3.3). Bounded per wake; counted once per episode.
+        // (protocol sec 3.3). Bounded per wake; counted once per episode.
         let mut budget = HUNT_BYTES_PER_WAKE;
         loop {
             let a = self.anchor as usize;
@@ -314,7 +313,7 @@ impl Framer {
                 return FramerOut::Wait(now); // pend-on-past re-entry
             }
         }
-        // A frame never straddles a break (sec 5.3): a frontier a newer
+        // A frame never straddles a break (protocol sec 3.4): a frontier a newer
         // break lies inside is junk, dead with no horizon, and the hunt goes
         // on one byte in. A whole frame is the CRC's alone.
         let a = self.anchor as usize;
@@ -346,10 +345,7 @@ impl Framer {
         // Header readable: geometry pre-checked by the scan. The composite's
         // decoder owns addressing/opcode (a foreign frame still advances the
         // ladder; its bytes occupy the ring either way).
-        let mut hb = [0u8; Header::SIZE];
-        for (i, cell) in hb.iter_mut().enumerate() {
-            *cell = ring[ring_wrap(self.anchor as usize + i, len)];
-        }
+        let hb: [u8; Header::SIZE] = tinyslice::ring_array(ring, self.anchor as usize);
         let h = Header::from_bytes(&hb);
         let footprint = h.frame_end() as u16;
         if received >= footprint {
@@ -420,7 +416,7 @@ impl Framer {
         }
         // A long wait is bounded by the horizon, so death is decidable the
         // moment it falls due: a junk header's far-future footprint costs
-        // one horizon, not its whole claimed length (recovery bound, sec 3.4).
+        // one horizon, not its whole claimed length (recovery bound, protocol sec 3.4).
         let horizon = self.frontier.progress_tick.wrapping_add(giveup_span);
         let sooner = if aim.wrapping_sub(now) <= horizon.wrapping_sub(now) {
             aim
@@ -433,7 +429,7 @@ impl Framer {
     /// The candidate is dead - the starve horizon expired (transmitter died,
     /// or a junk header trapped the ladder with no break behind it): sacrifice
     /// one byte and resume the hunt - a real frame inside the span is still
-    /// found, CRC-gated (sec 3.3). The fault contract: a phantom born from
+    /// found, CRC-gated (protocol sec 3.3). The fault contract: a phantom born from
     /// garble dies by footprint-fill CRC, by a later break's hardware
     /// position, or by starve, never by a wake's.
     fn give_up(&mut self, len: usize, now: u32) -> FramerOut {
@@ -456,7 +452,7 @@ impl Framer {
 
 /// Wrap-distance from `anchor` to `cursor` (bytes ringed since the anchor).
 /// The ring is far larger than one frame, so this cannot alias within a
-/// frame's window (sec 4.1).
+/// frame's window (transport sec 5).
 #[inline]
 fn dist(cursor: u16, anchor: u16, len: usize) -> u16 {
     ring_wrap((cursor as usize + len) - anchor as usize, len) as u16

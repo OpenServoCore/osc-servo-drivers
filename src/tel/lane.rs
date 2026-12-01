@@ -1,6 +1,6 @@
 use core::sync::atomic::{Ordering, compiler_fence};
 
-use osc_protocol::wire::STREAM_FLAG_LAST;
+use osc_protocol::tel::STREAM_FLAG_LAST;
 use osc_servo_core::{ControlTableCell, TelStream};
 
 use super::*;

@@ -17,7 +17,7 @@ pub(super) struct ReplyHandle<'a, W: TxWire, C: CrcEngine> {
     pub(super) tx: &'a mut TxEngine<W>,
     pub(super) crc: &'a mut C,
     /// Write-through to the bus id: `set_id` applies here so a status staged
-    /// after it already carries the new id (the ASSIGN ack, sec 9.2).
+    /// after it already carries the new id (the ASSIGN ack, protocol sec 8.2).
     pub(super) id: &'a mut u8,
     pub(super) pending_id: &'a mut Option<u8>,
     pub(super) pending_baud: &'a mut Option<BaudRate>,
@@ -28,17 +28,17 @@ pub(super) struct ReplyHandle<'a, W: TxWire, C: CrcEngine> {
     /// The line's rate now (the rescue rate included): TEL admission's.
     pub(super) rate: BaudRate,
     pub(super) staged: bool,
-    /// sec 9.2: the request is a broadcast ENUM -- a reply staged through this
+    /// protocol sec 8.2: the request is a broadcast ENUM -- a reply staged through this
     /// handle is marked collision-tolerant, keyed off its own payload (the
     /// responder's UID) for the slot draw.
     pub(super) tolerant: bool,
 }
 
-/// sec 9.2 slot key: the reply payload IS the responder's UID for ENUM -- fold
+/// protocol sec 8.2 slot key: the reply payload IS the responder's UID for ENUM -- fold
 /// its osc-CRC to a byte. The CRC mixing keeps same-reel sequential serials
 /// apart; sequencing XORs in the live tick, so equal keys still re-roll.
 fn slot_key(payload: &[u8]) -> u8 {
-    let crc = osc_protocol::crc::osc_crc(payload);
+    let crc = osc_protocol::crc::checksum(payload);
     (crc ^ (crc >> 8)) as u8
 }
 
@@ -95,7 +95,7 @@ impl<W: TxWire, C: CrcEngine> Reply for ReplyHandle<'_, W, C> {
             if self.tolerant {
                 // SAFETY: as in `send_status`, the payload is the UID.
                 let crc = spans.iter().fold(0, |c, &s| {
-                    osc_protocol::crc::osc_crc_continue(c, unsafe { &*s.as_ptr() })
+                    osc_protocol::crc::update(c, unsafe { &*s.as_ptr() })
                 });
                 self.tx.mark_collision_tolerant((crc ^ (crc >> 8)) as u8);
             }
@@ -126,7 +126,7 @@ impl<W: TxWire, C: CrcEngine> Reply for ReplyHandle<'_, W, C> {
     #[inline(never)]
     #[rustc_align(4)]
     fn tel_arm(&mut self, chunks: Chunks, count: u16) {
-        // sec 5.6: the line is the burst's until LAST, so a second arm in
+        // protocol sec 4.4: the line is the burst's until LAST, so a second arm in
         // the body that lent it is void.
         if self.tx.lent() {
             return;

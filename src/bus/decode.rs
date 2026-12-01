@@ -1,5 +1,5 @@
-//! Linearized frame -> decoded request mapping (`docs/osc-native-protocol.md`
-//! sec 5, sec 6). Input is a whole, CRC-clean frame (header pre-validated by the
+//! Linearized frame -> decoded request mapping (protocol
+//! sec 4, sec 5). Input is a whole, CRC-clean frame (header pre-validated by the
 //! framer): `[0x00][ID][LEN][INST][payload][PAD?][crc][crc]`. Output is the
 //! chip-agnostic [`Request`] plus its reply contract and chain [`Slot`], or
 //! a classification the composite acts on without dispatching.
@@ -30,7 +30,7 @@ pub enum Decoded<'a> {
     Own(Request<'a>, RequestCtx, Slot),
 }
 
-/// A reply's place in its status chain (sec 6).
+/// A reply's place in its status chain (protocol sec 5).
 #[derive(Copy, Clone)]
 pub struct Slot {
     /// Predecessor statuses ahead of the reply; 0 answers the instruction.
@@ -99,7 +99,7 @@ fn plain<'a>(op: Opcode, inst: Inst, frame_id: Id, pay: FrameBytes<'a>, own: Id)
     }
     let req = match op {
         Opcode::Ping => Request::Ping,
-        // READ + PROFILE names a profile slot instead of addr+count (sec 5.2).
+        // READ + PROFILE names a profile slot instead of addr+count (protocol sec 4.2).
         Opcode::Read if inst.profile() => match ProfileReq::parse(pay) {
             Some(r) => Request::ReadProfile { slot: r.slot },
             None => Request::Unsupported,
@@ -132,11 +132,11 @@ fn plain<'a>(op: Opcode, inst: Inst, frame_id: Id, pay: FrameBytes<'a>, own: Id)
                 MgmtOp::Assign => match AssignReq::parse(m.args) {
                     Some(a) => Request::Assign {
                         uid: a.uid,
-                        new_id: a.new_id,
+                        new_id: a.new_id.as_byte(),
                     },
                     None => Request::Unsupported,
                 },
-                // sec 9.3: broadcast-only -- a unicast CAL's ack would put our
+                // protocol sec 8.3: broadcast-only -- a unicast CAL's ack would put our
                 // own break on the wire right where the train starts.
                 MgmtOp::Cal => match CalReq::parse(m.args) {
                     Some(c) if broadcast => Request::Calibrate {
@@ -155,9 +155,9 @@ fn plain<'a>(op: Opcode, inst: Inst, frame_id: Id, pay: FrameBytes<'a>, own: Id)
         // Group opcodes are routed before this call.
         _ => Request::Unsupported,
     };
-    // sec 5: a broadcast reply would collide on the shared wire, so
+    // protocol sec 4: a broadcast reply would collide on the shared wire, so
     // plain ops answer only unicast; NOREPLY suppresses either way. ENUM and
-    // ASSIGN are the sec 9.2 carve-out: broadcast-addressed by design, with the
+    // ASSIGN are the protocol sec 8.2 carve-out: broadcast-addressed by design, with the
     // dispatcher's UID match electing the sole replier -- a malformed pair
     // decodes Unsupported and stays under broadcast suppression.
     let may_reply = !inst.noreply()
@@ -166,9 +166,9 @@ fn plain<'a>(op: Opcode, inst: Inst, frame_id: Id, pay: FrameBytes<'a>, own: Id)
 }
 
 /// GREAD: our span comes from the id-list; the chain slot is our list position.
-/// A GREAD slot always replies (that is the chain, sec 6). A list we can't parse
+/// A GREAD slot always replies (that is the chain, protocol sec 5). A list we can't parse
 /// leaves our addressing unknowable -- skip rather than answer blind. With the
-/// PROFILE flag the payload names profile slots instead of spans (sec 5.2).
+/// PROFILE flag the payload names profile slots instead of spans (protocol sec 4.2).
 fn gread<'a>(inst: Inst, pay: FrameBytes<'a>, own: Id) -> Decoded<'a> {
     match (inst.profile(), inst.per_target()) {
         (false, true) => match GreadPerTarget::parse(pay).and_then(|g| g.find(own)) {
@@ -204,7 +204,7 @@ fn gread<'a>(inst: Inst, pay: FrameBytes<'a>, own: Id) -> Decoded<'a> {
 }
 
 /// Footprint of an OK status carrying `count` table bytes, when one can
-/// (sec 5.1); a larger read answers with an empty error status.
+/// (protocol sec 4.1); a larger read answers with an empty error status.
 fn ok_footprint(count: u16) -> Option<u16> {
     u8::try_from(count)
         .ok()
@@ -228,7 +228,7 @@ fn own_read_profile<'a>(profile: u8, slot: Slot) -> Decoded<'a> {
     )
 }
 
-/// GWRITE: our entry's span + data, applied silently (sec 5: no reply implied).
+/// GWRITE: our entry's span + data, applied silently (protocol sec 4: no reply implied).
 fn gwrite<'a>(inst: Inst, pay: FrameBytes<'a>, own: Id) -> Decoded<'a> {
     let hold = inst.hold();
     if inst.per_target() {

@@ -1,15 +1,15 @@
-//! osc-native transport interfaces (`docs/osc-native-protocol.md` sec 4, sec 10).
+//! osc-native transport interfaces (transport sec 2).
 //! Owned by the bus driver; chip-side providers implement these over real
 //! peripherals (production) or recording mocks (tests).
 
 use osc_servo_core::BaudRate;
 
-/// Counted circular RX DMA ring, armed once at boot (sec 4.1). The driver reads
+/// Counted circular RX DMA ring, armed once at boot (transport sec 5.2). The driver reads
 /// the cursor and ring bytes in place; it never drains, and never reloads
 /// except through [`Self::rearm`].
 pub trait RxRing {
     /// The ring storage. Length must exceed the largest legal frame
-    /// ([`crate::bus::FRAME_MAX`]) with lap margin -- 512 on V006 (sec 11).
+    /// ([`crate::bus::FRAME_MAX`]) with lap margin -- 512 on V006.
     fn bytes(&self) -> &[u8];
     /// Index where the next received byte will land (`LEN - NDTR`).
     fn cursor(&self) -> u16;
@@ -20,7 +20,7 @@ pub trait RxRing {
 pub trait Deadline {
     const TICKS_PER_US: u32;
     /// Nominal clock shift per oscillator trim step, ppm -- the trim loop's
-    /// plant-gain seed (sec 9.3). The true per-chip value is nonuniform; the
+    /// plant-gain seed. The true per-chip value is nonuniform; the
     /// loop measures and replaces it after its first correction.
     const CLOCK_TRIM_STEP_PPM: u32;
     fn now(&self) -> u32;
@@ -28,8 +28,8 @@ pub trait Deadline {
     fn cancel(&mut self);
 }
 
-/// Hardware CRC engine, DMA-fed: zero CPU per byte (sec 3.2, F6). Feed spans
-/// must be even-LENGTH (the sec 3.2 fold covers trailing odd bytes) and
+/// Hardware CRC engine, DMA-fed: zero CPU per byte (F6). Feed spans
+/// must be even-LENGTH (the fold covers trailing odd bytes) and
 /// even-ADDRESSED (F12), which every source satisfies by construction: the
 /// reply buffer head is word-aligned, a snapshot feed starts on the even byte
 /// at or below its frame base, and arbitrary-parity spans reach the engine
@@ -44,7 +44,7 @@ pub trait CrcEngine {
     /// transfer ordering guarantees no downstream consumer (CRC feed, wire
     /// arm) overtakes it.
     /// Both the wire and the CRC consume the snapshot, so a reply's CRC
-    /// always covers exactly the transmitted bytes (sec 4.2). The header in
+    /// always covers exactly the transmitted bytes (transport sec 4). The header in
     /// front of the payload and the byte below an odd base are the caller's
     /// to write. Contents stay valid until the next `snapshot` call.
     ///
@@ -67,18 +67,18 @@ pub trait CrcEngine {
     fn result(&mut self) -> Option<u16>;
 }
 
-/// TX side of the half-duplex wire (sec 4.2): break + one DMA arm at a time.
-/// The pin stays open drain throughout (sec 2). Arm completion surfaces as
+/// TX side of the half-duplex wire (transport sec 4): break + one DMA arm at a time.
+/// The pin stays open drain throughout (protocol sec 2). Arm completion surfaces as
 /// the chip TC ISR calling the driver's `on_tx_complete`.
 ///
-/// The TEL lane (sec 5.6) drives the same wire from the kernel tick,
+/// The TEL lane (protocol sec 4.4) drives the same wire from the kernel tick,
 /// polled: [`Self::break_start`], then [`Self::stream`] once [`Self::idle`],
 /// and no TX interrupt.
 pub trait TxWire {
-    /// Send the break that opens the frame (sec 3).
+    /// Send the break that opens the frame (protocol sec 3).
     fn start_frame(&mut self);
     /// Stream one DMA arm. Called once per arm; the next arm is queued from
-    /// `on_tx_complete`. UART bytes tolerate the us-scale re-arm gap (sec 4.2).
+    /// `on_tx_complete`. UART bytes tolerate the us-scale re-arm gap (protocol sec 6).
     fn send(&mut self, span: &[u8]);
     /// End the TX window: TX DMA off.
     fn release(&mut self);
@@ -92,7 +92,7 @@ pub trait TxWire {
     fn stream(&mut self, image: &[u8]);
 }
 
-/// Single-channel USART baud control; also the rescue-rate entry (sec 9.1 --
+/// Single-channel USART baud control; also the rescue-rate entry (protocol sec 8.1 --
 /// volatile, config register untouched).
 pub trait UsartBaud {
     fn apply(&mut self, baud: BaudRate);

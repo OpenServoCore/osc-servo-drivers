@@ -1,9 +1,9 @@
 use super::*;
 use crate::mocks::bus::{FakeCrc, FakeDeadline, FakeRing, FakeWire, TestProviders};
 use crate::test_support::WholeTable;
-use osc_protocol::crc::osc_crc;
+use osc_protocol::crc::checksum as osc_crc;
 use osc_protocol::tel::StreamFrame;
-use osc_protocol::tel::encode_stream_head;
+use osc_protocol::tel::stream_head;
 use osc_protocol::wire::{Inst, ResultCode};
 use osc_servo_abi::table::telemetry::addr::{estimates, tick};
 use osc_servo_abi::table::telemetry::tick_flag;
@@ -186,8 +186,7 @@ fn payload(frame: &[u8]) -> &[u8] {
 
 /// The head and the rows the table held tick by tick.
 fn golden(c: Chunks, seq: u8, last: bool, rows: core::ops::Range<u16>) -> std::vec::Vec<u8> {
-    let mut buf = std::vec![0u8; STREAM_HDR];
-    encode_stream_head(seq, last, sample(rows.start).0.sample_tick as u16, &mut buf);
+    let mut buf = stream_head(seq, last, sample(rows.start).0.sample_tick as u16).to_vec();
     for i in rows {
         buf.extend(row(c, i));
     }
@@ -209,7 +208,7 @@ fn frames_stream_cut_through_and_carry_the_table() {
     r.run(i, 64);
     let frames = r.wire.streamed();
     assert_eq!(frames.len(), 2);
-    let inst = |alert: bool| Inst::status(ResultCode::Stream, alert).0;
+    let inst = |alert: bool| Inst::status(ResultCode::Stream, alert).as_byte();
     assert_eq!(
         frames[0][..3],
         [ID, wire::len_for(4 + 16 * 12), inst(false)]
@@ -286,14 +285,14 @@ fn alert_is_the_first_rows_fault() {
     r.arm(POS, 8);
     r.run(3, 30);
     let f = &r.wire.streamed()[0];
-    assert_eq!(f[2], Inst::status(ResultCode::Stream, true).0);
+    assert_eq!(f[2], Inst::status(ResultCode::Stream, true).as_byte());
     let mut r = rig();
     r.arm(POS, 8);
     r.run(4, 30);
     let f = &r.wire.streamed()[0];
     assert_eq!(
         f[2],
-        Inst::status(ResultCode::Stream, false).0,
+        Inst::status(ResultCode::Stream, false).as_byte(),
         "row 1's fault"
     );
 }
@@ -381,7 +380,7 @@ fn full_images_drop_and_count() {
     }
     assert_eq!(r.ch.drops(), 6);
     let frames = r.wire.streamed();
-    let f2 = StreamFrame::parse(2, payload(&frames[2])).expect("frame 2");
+    let f2 = StreamFrame::parse(payload(&frames[2]), 2).expect("frame 2");
     assert_eq!((f2.seq, f2.tick), (2, sample(38).0.sample_tick as u16));
 }
 

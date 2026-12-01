@@ -3,7 +3,6 @@
 use osc_protocol::wire::Inst;
 
 use super::ServoBus;
-use crate::bus::ring_wrap;
 use crate::traits::bus::{CrcEngine, Providers, RxRing};
 
 impl<P: Providers> ServoBus<P> {
@@ -49,22 +48,21 @@ impl<P: Providers> ServoBus<P> {
     }
 
     /// Poll the CRC result, fold the trailing odd byte if the feed left one
-    /// (sec 3.2), and compare against the little-endian wire CRC at the
+    /// (protocol sec 3.2), and compare against the little-endian wire CRC at the
     /// covered-span end. A spin miss counts as a fail -- indistinguishable from
     /// a bad frame, and never wedges the wire. Requires a prior
     /// [`Self::crc_feed`] of the same span.
     pub(super) fn crc_verify(&mut self, anchor: u16, footprint: u16) -> bool {
         let ring = self.ring.bytes();
-        let len = ring.len();
         let covered = footprint as usize - 2;
         let end = anchor as usize + covered;
-        let wire = u16::from_le_bytes([ring[end % len], ring[(end + 1) % len]]);
+        let wire = u16::from_le_bytes(tinyslice::ring_array(ring, end));
         let tail = self.crc_tail(anchor, footprint);
         let mut budget = super::super::SPIN_PER_BYTE * covered as u32;
         loop {
             if let Some(v) = self.crc.result() {
                 let v = match tail {
-                    Some(b) => osc_protocol::crc::osc_crc_byte(v, b),
+                    Some(b) => osc_protocol::crc::update_byte(v, b),
                     None => v,
                 };
                 return v == wire;
@@ -89,15 +87,13 @@ impl<P: Providers> ServoBus<P> {
 
     /// The four header bytes at the anchor (`[0x00][ID][LEN][INST]`).
     pub(super) fn ring_header(&self, anchor: u16) -> [u8; 4] {
-        let ring = self.ring.bytes();
-        let len = ring.len();
-        core::array::from_fn(|i| ring[ring_wrap(anchor as usize + i, len)])
+        tinyslice::ring_array(self.ring.bytes(), anchor as usize)
     }
 
     /// The INST byte, 3 slots past the anchor (`[0x00][ID][LEN][INST]`).
     pub(super) fn ring_inst(&self, anchor: u16) -> Inst {
         let ring = self.ring.bytes();
         let len = ring.len();
-        Inst(ring[(anchor as usize + 3) % len])
+        Inst::from_byte(ring[(anchor as usize + 3) % len])
     }
 }

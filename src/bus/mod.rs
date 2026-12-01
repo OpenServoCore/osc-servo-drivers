@@ -14,20 +14,20 @@ pub mod tx;
 
 pub use servo_bus::{LinkDiag, ServoBus};
 
-/// Minimum reply lead after the frame being answered, in us (sec 7). Fixed
+/// Minimum reply lead after the frame being answered, in us (protocol sec 6). Fixed
 /// time, not byte-times: the margin covers the host's TC->release register
 /// poke -- a time-domain quantity -- so it neither balloons at 0.5M (2
 /// byte-times was 40 us of mandated silence) nor thins at 3M.
 pub const REPLY_GAP_US: u32 = 12;
 
-/// sec 9.1: a dominant low at least this long commands the rescue-rate switch.
+/// protocol sec 8.1: a dominant low at least this long commands the rescue-rate switch.
 /// Measured chip-side (the main-loop line sampler), not by the transport --
 /// the break detector wakes once per low span, a break-length in, so no
 /// wake can measure how long a pulse holds.
 pub const RESCUE_LOW_US: u32 = 300;
 
 /// Ring-index wrap. The RX ring length is a power of two by contract
-/// (512 on V006, sec 11), so this is a mask -- rv32ec has no hardware divide
+/// (512 on V006), so this is a mask -- rv32ec has no hardware divide
 /// and a `% len` on a runtime length is a ~100-cycle `__udivsi3` call the
 /// resolver would pay several times per frame.
 #[inline(always)]
@@ -39,7 +39,7 @@ pub(crate) fn ring_wrap(i: usize, len: usize) -> usize {
     i & (len - 1)
 }
 
-/// Largest legal frame footprint in ring bytes (sec 3.1).
+/// Largest legal frame footprint in ring bytes (protocol sec 3.1).
 pub const FRAME_MAX: usize = osc_protocol::wire::footprint(u8::MAX);
 
 /// View a resolved frame as up to two ring segments (one span unless it

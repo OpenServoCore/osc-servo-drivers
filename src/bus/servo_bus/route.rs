@@ -41,7 +41,7 @@ impl<P: Providers> ServoBus<P> {
             let waiting = self.chain.waiting();
             // A frame that can change nothing until it is whole needs no
             // milestone: another servo's plain op, or a status nobody waits
-            // on (sec 6). The next wake resolves it from the ring. A status
+            // on (protocol sec 5). The next wake resolves it from the ring. A status
             // a chain slot waits on needs only its end: the snoop consumes
             // nothing ahead of it.
             let needs = move |h: &Header| {
@@ -128,7 +128,7 @@ impl<P: Providers> ServoBus<P> {
     }
 
     /// The spine: dispatch a frame ahead of its CRC verdict when its effects
-    /// can stage (sec 4). `complete` distinguishes a whole frame (backlog / fast
+    /// can stage (transport sec 4). `complete` distinguishes a whole frame (backlog / fast
     /// path -- every byte incl. the CRC is ringed, so the verdict fires now)
     /// from a frontier frame at its covered checkpoint (the two CRC bytes still
     /// inbound -- the verdict is deferred to the frame end). A stageable op
@@ -146,7 +146,7 @@ impl<P: Providers> ServoBus<P> {
         let packet_end = span.packet_end;
         // A status's LEN moves the ladder, so a garbled one would swallow
         // the frames behind it. One a chain slot waits on is checked against
-        // the size its GREAD set and then only times the slot (sec 6: the
+        // the size its GREAD set and then only times the slot (protocol sec 5: the
         // chain consumes nothing from the body). The framer hands a status
         // over only whole.
         let status = self.ring_inst(anchor).is_status();
@@ -175,7 +175,7 @@ impl<P: Providers> ServoBus<P> {
         }
         // The spine runs only from an idle reply pipeline: superseding a live
         // chain or staged reply belongs AFTER the CRC gate (a garbled frame
-        // must touch nothing, sec 5.3 L1), so those overlaps fall to verdict-first
+        // must touch nothing, protocol sec 4.3 L1), so those overlaps fall to verdict-first
         // below. The guard also keeps the CRC engine free through a pending
         // window -- chain/tx activate only at a verdict, so no trigger reset
         // can clobber a fed span.
@@ -245,7 +245,7 @@ impl<P: Providers> ServoBus<P> {
     }
 
     /// The verdict on a whole frame with no staged effects: a fail drops
-    /// silently (sec 5.3 L1), the hunt resuming one byte in (sec 3.3); a pass
+    /// silently (protocol sec 4.3 L1), the hunt resuming one byte in (protocol sec 3.3); a pass
     /// trusts the ladder again.
     #[rustc_align(4)]
     fn crc_gate(&mut self, anchor: u16, footprint: u16) -> bool {
@@ -264,7 +264,7 @@ impl<P: Providers> ServoBus<P> {
     /// Verify a pending frame's CRC and resolve the verdict. Pass -> commit a
     /// staged table effect (COMMIT), then sequence a staged reply (SEND); fail
     /// (or spin miss) -> revert the write (REVERT), drop the reply
-    /// (DON'T-SEND), count, and rewind the ladder (sec 5.3 L1).
+    /// (DON'T-SEND), count, and rewind the ladder (protocol sec 4.3 L1).
     #[cfg_attr(target_arch = "riscv32", inline(never))]
     #[rustc_align(4)]
     fn verify<D: Dispatch>(&mut self, p: Pending, d: &mut D) {
@@ -281,13 +281,12 @@ impl<P: Providers> ServoBus<P> {
             return;
         }
         self.framer.on_frame_verified();
-        // Commit before the reply is sequenced (sec 4): the ack never
+        // Commit before the reply is sequenced (transport sec 4): the ack never
         // leaves ahead of its effect, and no later kill of the staged reply
         // can lose a verified write.
         if p.table {
             let mut handle = self.reply_handle();
-            // SAFETY: the frame's bytes stay in the ring through its verdict
-            // (protocol sec 4.1).
+            // SAFETY: the frame's bytes stay in the ring through its verdict.
             unsafe { d.commit(&mut handle) };
         }
         // Sequence from the ENGINE's state, not the recorded flag: any path
@@ -299,11 +298,11 @@ impl<P: Providers> ServoBus<P> {
     }
 
     /// Sequence a staged reply onto the snoop chain. reply gap is a wire gap
-    /// measured from the packet end (sec 7), not from this (later) verify wake --
+    /// measured from the packet end (protocol sec 6), not from this (later) verify wake --
     /// the estimate is the framer's, conservative by the drift adder.
     #[rustc_align(4)]
     fn sequence_reply(&mut self, slot: Slot, packet_end: u32) {
-        // sec 9.2 slot delay: a collision-tolerant reply offsets its trigger by
+        // protocol sec 8.2 slot delay: a collision-tolerant reply offsets its trigger by
         // (key ^ tick) & (SLOTS-1) byte-times. Twin matchers run
         // cycle-identical firmware and otherwise answer in unison -- and a
         // sub-bit-aligned superposition of near-equal frames reads back as
@@ -356,7 +355,7 @@ impl<P: Providers> ServoBus<P> {
         let Decoded::Own(req, ctx, slot) = &decoded else {
             return None;
         };
-        // sec 9.2: an ENUM reply's staged wire effect is collision-tolerant --
+        // protocol sec 8.2: an ENUM reply's staged wire effect is collision-tolerant --
         // its job is to collide with peer matchers (the on_break kill site
         // skips it, and staging keys its slot delay off the UID payload).
         let tolerant = matches!(req, Request::Enumerate { .. });

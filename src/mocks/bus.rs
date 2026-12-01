@@ -11,7 +11,7 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 use std::vec::Vec;
 
-use osc_protocol::crc::osc_crc_continue;
+use osc_protocol::crc::update as osc_crc_continue;
 use osc_servo_core::BaudRate;
 
 use crate::bus::ServoBus;

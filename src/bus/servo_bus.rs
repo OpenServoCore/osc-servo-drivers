@@ -36,13 +36,13 @@ const DEADLINE_DRAIN_MAX: u32 = 8;
 const FRAMES_PER_WAKE: u32 = 16;
 
 /// Transport health counters the chip publishes into the telemetry region
-/// (sec 5.3 layer 1: dropped frames are counted, never answered).
+/// (protocol sec 4.3 layer 1: dropped frames are counted, never answered).
 pub struct LinkDiag {
     pub crc_fail_count: u32,
     pub framing_drop_count: u32,
 }
 
-/// A frame dispatched ahead of its CRC verdict -- the spine (sec 4): dispatch
+/// A frame dispatched ahead of its CRC verdict -- the spine (transport sec 4): dispatch
 /// always runs under the CRC's own latency; the verdict gates EFFECTS, never
 /// work. The reply (if any) sits staged in the TX engine and the write (if
 /// any) in the staging buffer until the frame end verifies.
@@ -74,22 +74,23 @@ pub struct ServoBus<P: Providers> {
     pending_baud: Option<BaudRate>,
     pending_reboot: Option<Reboot>,
     crc_fails: u32,
-    // The one frame dispatched ahead of its CRC verdict (sec 4: the spine).
+    // The one frame dispatched ahead of its CRC verdict (transport sec 4: the spine).
     // Backpressure bounds it to one: a pending frame IS the frontier, so the
     // single staging slot and the single CRC accumulator are never contended.
     pending: Option<Pending>,
-    // Deadline mux (sec 4.1/sec 6/sec 9.1): the soonest live slot arms the compare.
+    // Deadline mux (transport sec 4; protocol sec 5, sec 8.1): the soonest
+    // live slot arms the compare.
     framer_at: Option<u32>,
     chain_at: Option<u32>,
     // A break wake serviced before its 0x00 rang, or before its stamp can
     // be judged: re-inspected one byte-time past this tick (the third mux
     // slot).
     unringed: Option<u32>,
-    // Clock discipline (sec 9.3): MGMT CAL + trim loop.
+    // Clock discipline (protocol sec 8.3): MGMT CAL + trim loop.
     clock: ClockDiscipline,
-    // TEL burst (sec 5.6): armed by tel_count, streamed by the kernel.
+    // TEL burst (protocol sec 4.4): armed by tel_count, streamed by the kernel.
     tel: Option<TelPost>,
-    // Rescue sampler window (sec 9.1): the first low sample's tick and the
+    // Rescue sampler window (protocol sec 8.1): the first low sample's tick and the
     // cursor the ring must hold until the declaration.
     rescue_since: Option<u32>,
     rescue_cursor: u16,
@@ -165,7 +166,7 @@ impl<P: Providers> ServoBus<P> {
         self.tel = Some(post);
     }
 
-    /// Break-wake ISR (the bus held low a break's length, sec 3.4 -- garble
+    /// Break-wake ISR (the bus held low a break's length, protocol sec 3.4 -- garble
     /// never reaches this handler) -- a pure wake. It carries neither
     /// position nor time (both are derived from the stream): the resolver
     /// reads them from ring data, so a delayed or coalesced entry costs
@@ -178,13 +179,13 @@ impl<P: Providers> ServoBus<P> {
     /// (resolver, stale-reply kill) one byte-time later in
     /// [`Self::reinspect`], from ring data alone.
     pub fn on_break<D: Dispatch>(&mut self, d: &mut D) {
-        // sec 5.6: the servo owns the line from a burst's ack to its LAST
+        // protocol sec 4.4: the servo owns the line from a burst's ack to its LAST
         // frame; a break before LAST has left the wire is ignored.
         if self.tx.lent() && !self.take_lane() {
             return;
         }
         let now = self.deadline.now();
-        // MGMT CAL train (sec 9.3): while a train is live, breaks are ruler
+        // MGMT CAL train (protocol sec 8.3): while a train is live, breaks are ruler
         // marks, not frame traffic. A mark is its detector's hardware stamp,
         // taken in wire order however late or coalesced this service runs
         // (DES pin `cal_ruler_ignores_wake_lag`). The ring still collects
@@ -209,7 +210,7 @@ impl<P: Providers> ServoBus<P> {
         self.unringed = self
             .serve_break(d)
             .map(|late| now.wrapping_add(late * self.tpb));
-        // sec 6: a break while we hold a staged chain slot means the
+        // protocol sec 5: a break while we hold a staged chain slot means the
         // predecessor is alive -- suspend its reclaim window while the
         // frame plays out.
         let out = self.chain.on_break_observed(now);
@@ -262,7 +263,7 @@ impl<P: Providers> ServoBus<P> {
     /// in the ring and onto this break's byte once it has rung, however
     /// late the wake was served - a service lagging a byte-time or more
     /// finds data bytes newest (DES pin `lagged_break_wakes_resolve_every_frame`).
-    /// The newest break's stamp ends a frontier it lies inside (sec 5.3).
+    /// The newest break's stamp ends a frontier it lies inside (protocol sec 3.4).
     /// Returns `Some` while this wake's byte, or the byte that judges its
     /// stamp, has not rung: the caller re-inspects that many byte-times
     /// past one.
@@ -285,8 +286,8 @@ impl<P: Providers> ServoBus<P> {
     /// bytes FOLLOW the reply's own frame. A pending frame is mid-verdict by
     /// definition (its CRC gate reclaims the reply if this break garbled
     /// the frame); a Waiting chain expects predecessor breaks and only
-    /// suspends its reclaim window (sec 6). Broadcast-ENUM replies are
-    /// exempt (sec 9.2): colliding with a peer matcher IS their contract --
+    /// suspends its reclaim window (protocol sec 5). Broadcast-ENUM replies are
+    /// exempt (protocol sec 8.2): colliding with a peer matcher IS their contract --
     /// a yielded laggard turns the walk's collision signal into one clean
     /// frame and prunes its subtree. A CRC-verified fresh instruction still
     /// supersedes them (route_frame).
@@ -318,7 +319,7 @@ impl<P: Providers> ServoBus<P> {
             if due(now, self.framer_at) {
                 progressed = true;
                 self.framer_at = None;
-                // CAL watchdog (sec 9.3): during a live train the framer slot
+                // CAL watchdog (protocol sec 8.3): during a live train the framer slot
                 // is the train's silence bound and nothing else -- expiry
                 // means the train died. Abandon it (no decision) and let
                 // the framer hunt whatever actually arrived. A dangling
@@ -343,7 +344,7 @@ impl<P: Providers> ServoBus<P> {
     }
 
     /// TX DMA arm-complete ISR: stream the next arm, or apply deferred config
-    /// once the whole reply has drained (sec 4.2) -- the ack always leaves at
+    /// once the whole reply has drained (transport sec 3) -- the ack always leaves at
     /// the old id/baud, the change lands after.
     pub fn on_tx_complete(&mut self) {
         let out = self.tx.on_arm_complete(&mut self.crc);
@@ -409,7 +410,7 @@ impl<P: Providers> ServoBus<P> {
     /// How long an observed predecessor break suspends its reclaim window:
     /// the largest legal frame plus one RESPONSE_DEADLINE, which covers the
     /// pauses a kernel above the predecessor's bus puts between its reply's
-    /// arms (sec 6).
+    /// arms (protocol sec 5).
     pub(super) fn frame_allowance(&self) -> u32 {
         (super::FRAME_MAX as u32 * self.tpb).wrapping_add(self.reclaim())
     }
@@ -450,7 +451,7 @@ impl<P: Providers> ServoBus<P> {
         }
     }
 
-    /// sec 9.1 rescue sampler: one call per main-loop wake under a critical
+    /// protocol sec 8.1 rescue sampler: one call per main-loop wake under a critical
     /// section, with `low` read inside it. Declares after >= [`RESCUE_LOW_US`]
     /// of low samples with zero ring progress - a length no transport wake
     /// can measure (the break detector wakes once per span). A sample taken
@@ -478,10 +479,10 @@ impl<P: Providers> ServoBus<P> {
         }
     }
 
-    /// sec 9.1 rescue declaration, reached through [`Self::sample_rescue`]:
+    /// protocol sec 8.1 rescue declaration, reached through [`Self::sample_rescue`]:
     /// the pulse is still holding the line, so the cursor is provably still.
     fn on_rescue_break(&mut self) {
-        // sec 9.1: volatile rate switch -- the config register is untouched.
+        // protocol sec 8.1: volatile rate switch -- the config register is untouched.
         self.baud.apply(BaudRate::B500000);
         self.rate = BaudRate::B500000;
         self.tpb = tpb_for::<P>(self.rate);

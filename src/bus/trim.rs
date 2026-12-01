@@ -1,4 +1,4 @@
-//! Clock-trim controller (`docs/osc-native-protocol.md` sec 9.3): folds a
+//! Clock-trim controller (protocol sec 8.3): folds a
 //! CAL train's clock error into chip trim steps. One rule covers both
 //! phases, `steps = round(err / step_effect)`, so the first train after boot
 //! takes a multi-step jump while steady-state trains round to zero:

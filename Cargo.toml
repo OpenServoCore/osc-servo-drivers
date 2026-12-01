@@ -12,17 +12,19 @@ bench = []
 bench-telcost = ["bench"]
 defmt = ["osc-log/defmt", "osc-servo-core/defmt"]
 log   = ["osc-log/log"]
-mocks = ["dep:mockall", "osc-protocol/software-crc"]
+mocks = ["dep:mockall"]
 
 [dependencies]
 osc-servo-core.workspace = true
 osc-log.workspace = true
 osc-protocol.workspace = true
 osc-servo-abi.workspace = true
+control-table.workspace = true
+tinyslice.workspace = true
 heapless.workspace = true
 mockall            = { version = "0.14", optional = true }
 
 [dev-dependencies]
-osc-protocol = { workspace = true, features = ["software-crc"] }
+osc-protocol.workspace = true
 heapless.workspace = true
 mockall      = "0.14"

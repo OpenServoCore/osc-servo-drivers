@@ -1,4 +1,4 @@
-//! TEL burst lane (protocol sec 5.6): while a burst streams, the kernel
+//! TEL burst lane (protocol sec 4.4): while a burst streams, the kernel
 //! fast tick (PFIC HIGH) owns the bus TX lane and is the transmitter. Each
 //! row is a copy of the table's chunks straight to its final wire offset in
 //! one of two frame images, started by the kernel at fixed points of the
@@ -38,7 +38,7 @@ use rows::RowPlan;
 const CRC_LEN: usize = core::mem::size_of::<u16>();
 
 /// A frame image at its wire offsets: ALIGN, ID, LEN, INST, the payload,
-/// the CRC (sec 3.1). The DMA streams ID..CRC.
+/// the CRC (protocol sec 3.1). The DMA streams ID..CRC.
 pub const IMAGE_LEN: usize = Header::SIZE + STREAM_PAYLOAD_MAX + CRC_LEN;
 
 const ID_AT: usize = 1;
