@@ -52,12 +52,8 @@ impl Slot {
 
 #[rustc_align(4)]
 pub fn decode(frame: FrameBytes<'_>, id: u8) -> Decoded<'_> {
-    let (Some(b0), Some(b1), Some(b2), Some(b3)) = (
-        frame.u8_at(0),
-        frame.u8_at(1),
-        frame.u8_at(2),
-        frame.u8_at(3),
-    ) else {
+    let (Ok(b0), Ok(b1), Ok(b2), Ok(b3)) = (frame.get(0), frame.get(1), frame.get(2), frame.get(3))
+    else {
         return Decoded::Skip;
     };
     let head = [b0, b1, b2, b3];
@@ -69,7 +65,7 @@ pub fn decode(frame: FrameBytes<'_>, id: u8) -> Decoded<'_> {
         return Decoded::Skip; // framer already rejects opcode 0
     };
     let p = h.payload_len() as usize;
-    let Some(pay) = frame.sub(Header::SIZE, p) else {
+    let Ok(pay) = frame.sub(Header::SIZE, p) else {
         return Decoded::Skip;
     };
     let inst = h.inst;
@@ -101,45 +97,45 @@ fn plain<'a>(op: Opcode, inst: Inst, frame_id: Id, pay: FrameBytes<'a>, own: Id)
         Opcode::Ping => Request::Ping,
         // READ + PROFILE names a profile slot instead of addr+count (protocol sec 4.2).
         Opcode::Read if inst.profile() => match ProfileReq::parse(pay) {
-            Some(r) => Request::ReadProfile { slot: r.slot },
-            None => Request::Unsupported,
+            Ok(r) => Request::ReadProfile { slot: r.slot },
+            Err(_) => Request::Unsupported,
         },
         Opcode::Read => match ReadReq::parse(pay) {
-            Some(r) => Request::Read {
+            Ok(r) => Request::Read {
                 addr: r.addr,
                 count: r.count,
             },
-            None => Request::Unsupported,
+            Err(_) => Request::Unsupported,
         },
         Opcode::Write => match WriteReq::parse(pay) {
-            Some(w) => Request::Write {
+            Ok(w) => Request::Write {
                 addr: w.addr,
                 data: w.data,
                 hold: inst.hold(),
             },
-            None => Request::Unsupported,
+            Err(_) => Request::Unsupported,
         },
         Opcode::Commit => Request::Commit,
         Opcode::Mgmt => match MgmtReq::parse(pay) {
-            Some(m) => match m.op {
+            Ok(m) => match m.op {
                 MgmtOp::Enum => match EnumReq::parse(m.args) {
-                    Some(e) => Request::Enumerate {
+                    Ok(e) => Request::Enumerate {
                         prefix_len: e.prefix_len,
                         prefix: e.prefix,
                     },
-                    None => Request::Unsupported,
+                    Err(_) => Request::Unsupported,
                 },
                 MgmtOp::Assign => match AssignReq::parse(m.args) {
-                    Some(a) => Request::Assign {
+                    Ok(a) => Request::Assign {
                         uid: a.uid,
                         new_id: a.new_id.as_byte(),
                     },
-                    None => Request::Unsupported,
+                    Err(_) => Request::Unsupported,
                 },
                 // protocol sec 8.3: broadcast-only -- a unicast CAL's ack would put our
                 // own break on the wire right where the train starts.
                 MgmtOp::Cal => match CalReq::parse(m.args) {
-                    Some(c) if broadcast => Request::Calibrate {
+                    Ok(c) if broadcast => Request::Calibrate {
                         gap_us: c.gap_us,
                         gaps: c.gaps,
                     },
@@ -150,7 +146,7 @@ fn plain<'a>(op: Opcode, inst: Inst, frame_id: Id, pay: FrameBytes<'a>, own: Id)
                     args: m.args,
                 },
             },
-            None => Request::Unsupported,
+            Err(_) => Request::Unsupported,
         },
         // Group opcodes are routed before this call.
         _ => Request::Unsupported,
@@ -171,12 +167,12 @@ fn plain<'a>(op: Opcode, inst: Inst, frame_id: Id, pay: FrameBytes<'a>, own: Id)
 /// PROFILE flag the payload names profile slots instead of spans (protocol sec 4.2).
 fn gread<'a>(inst: Inst, pay: FrameBytes<'a>, own: Id) -> Decoded<'a> {
     match (inst.profile(), inst.per_target()) {
-        (false, true) => match GreadPerTarget::parse(pay).and_then(|g| g.find(own)) {
+        (false, true) => match GreadPerTarget::parse(pay).ok().and_then(|g| g.find(own)) {
             Some((index, t)) => own_read(t.addr, t.count, Slot::at(index)),
             None => Decoded::Skip,
         },
         (false, false) => match GreadUniform::parse(pay) {
-            Some(g) => match g.slot_of(own) {
+            Ok(g) => match g.slot_of(own) {
                 Some(index) => own_read(
                     g.addr,
                     g.count,
@@ -187,18 +183,21 @@ fn gread<'a>(inst: Inst, pay: FrameBytes<'a>, own: Id) -> Decoded<'a> {
                 ),
                 None => Decoded::Skip,
             },
-            None => Decoded::Skip,
+            Err(_) => Decoded::Skip,
         },
-        (true, true) => match GreadProfilePerTarget::parse(pay).and_then(|g| g.find(own)) {
+        (true, true) => match GreadProfilePerTarget::parse(pay)
+            .ok()
+            .and_then(|g| g.find(own))
+        {
             Some((index, t)) => own_read_profile(t.slot, Slot::at(index)),
             None => Decoded::Skip,
         },
         (true, false) => match GreadProfileUniform::parse(pay) {
-            Some(g) => match g.slot_of(own) {
+            Ok(g) => match g.slot_of(own) {
                 Some(index) => own_read_profile(g.slot, Slot::at(index)),
                 None => Decoded::Skip,
             },
-            None => Decoded::Skip,
+            Err(_) => Decoded::Skip,
         },
     }
 }
@@ -232,17 +231,17 @@ fn own_read_profile<'a>(profile: u8, slot: Slot) -> Decoded<'a> {
 fn gwrite<'a>(inst: Inst, pay: FrameBytes<'a>, own: Id) -> Decoded<'a> {
     let hold = inst.hold();
     if inst.per_target() {
-        match GwritePerTarget::parse(pay).and_then(|g| g.find(own)) {
+        match GwritePerTarget::parse(pay).ok().and_then(|g| g.find(own)) {
             Some(t) => own_write(t.addr, t.data, hold),
             None => Decoded::Skip,
         }
     } else {
         match GwriteUniform::parse(pay) {
-            Some(g) => match g.find(own) {
+            Ok(g) => match g.find(own) {
                 Some(data) => own_write(g.addr, data, hold),
                 None => Decoded::Skip,
             },
-            None => Decoded::Skip,
+            Err(_) => Decoded::Skip,
         }
     }
 }
