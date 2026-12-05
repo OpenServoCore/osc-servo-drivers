@@ -8,6 +8,7 @@ use osc_protocol::wire::Opcode;
 use osc_servo_core::traits::Dispatch;
 use osc_servo_core::{BaudRate, Reboot};
 
+use super::RxBytes;
 use super::chain::Chain;
 use super::clock::ClockDiscipline;
 use super::decode::Slot;
@@ -245,7 +246,7 @@ impl<P: Providers> ServoBus<P> {
         };
         self.tx.reclaim();
         t.stop();
-        self.framer.resync(resume);
+        self.framer.resync::<RxBytes<P>>(resume);
         true
     }
 
@@ -490,7 +491,7 @@ impl<P: Providers> ServoBus<P> {
         // no start edges, so the cursor is provably still -- the one
         // sanctioned cursor read.
         let cursor = self.ring.cursor();
-        self.framer.resync(cursor);
+        self.framer.resync::<RxBytes<P>>(cursor);
         self.chain.reset();
         self.abort_reply();
         // A dropped pending frame's staged table effect is reclaimed by the

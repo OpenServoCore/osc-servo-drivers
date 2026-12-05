@@ -1,13 +1,15 @@
 //! The dispatch spine: resolver -> frame routing -> CRC verdict -> reply sequencing.
 
+use dma_buffers::ring::RingArray;
+use osc_protocol::FrameBytes;
 use osc_protocol::frame::Header;
 use osc_protocol::wire::{ENUM_REPLY_SLOTS, ResultCode};
 use osc_servo_core::traits::{Dispatch, Dispatched, Request, RequestCtx};
 
 use super::super::chain::ChainOut;
 use super::super::decode::{Decoded, Slot, decode, foreign};
-use super::super::frame_view;
 use super::super::framer::{FrameNeeds, FrameSpan, FramerOut};
+use super::super::{FRAME_MAX, RxBytes};
 use super::reply::ReplyHandle;
 use super::{Pending, ServoBus};
 use crate::traits::bus::{BreakStamps, Deadline, Providers, RxRing, tick_reached};
@@ -155,8 +157,7 @@ impl<P: Providers> ServoBus<P> {
                 let out = self.chain.on_status_end(packet_end);
                 self.route_chain(out);
             } else {
-                let len = self.ring.bytes().len();
-                self.framer.on_frame_misframed(anchor, len);
+                self.framer.on_frame_misframed::<RxBytes<P>>(anchor);
             }
             return;
         }
@@ -253,8 +254,7 @@ impl<P: Providers> ServoBus<P> {
             if !self.framer.probing() {
                 self.crc_fails = self.crc_fails.wrapping_add(1);
             }
-            let len = self.ring.bytes().len();
-            self.framer.on_frame_rejected(anchor, len);
+            self.framer.on_frame_rejected::<RxBytes<P>>(anchor);
             return false;
         }
         self.framer.on_frame_verified();
@@ -276,8 +276,7 @@ impl<P: Providers> ServoBus<P> {
             if !self.framer.probing() {
                 self.crc_fails = self.crc_fails.wrapping_add(1);
             }
-            let len = self.ring.bytes().len();
-            self.framer.on_frame_rejected(p.anchor, len);
+            self.framer.on_frame_rejected::<RxBytes<P>>(p.anchor);
             return;
         }
         self.framer.on_frame_verified();
@@ -348,7 +347,21 @@ impl<P: Providers> ServoBus<P> {
         footprint: u16,
         f: impl FnOnce(&Request<'_>, RequestCtx, &mut ReplyHandle<'_, P::Tx, P::Crc>) -> T,
     ) -> Option<(bool, Slot, T)> {
-        let frame = frame_view(self.ring.bytes(), anchor, footprint);
+        const {
+            assert!(
+                FRAME_MAX < RxBytes::<P>::LEN,
+                "the RX ring holds a whole frame"
+            )
+        };
+        // SAFETY: a footprint is one frame's, at most `FRAME_MAX`, below the
+        // ring length (the assert above).
+        let region = unsafe {
+            self.ring
+                .bytes()
+                .region_unchecked(anchor as usize, footprint as usize)
+        };
+        let (head, tail) = region.segments();
+        let frame = FrameBytes::new(head, tail);
         // Borrowed in place: moving the request out of `Decoded` is a
         // byte-wise memcpy call (its payload starts at offset 1).
         let decoded = decode(frame, self.id);
@@ -359,8 +372,8 @@ impl<P: Providers> ServoBus<P> {
         // its job is to collide with peer matchers (the on_break kill site
         // skips it, and staging keys its slot delay off the UID payload).
         let tolerant = matches!(req, Request::Enumerate { .. });
-        // Disjoint field borrows: `frame`/`req` hold `&self.ring`; the handle
-        // takes the reply-staging fields mutably.
+        // The handle takes the reply-staging fields mutably; `req` borrows
+        // the ring, not `self`.
         let mut handle = ReplyHandle {
             tx: &mut self.tx,
             crc: &mut self.crc,

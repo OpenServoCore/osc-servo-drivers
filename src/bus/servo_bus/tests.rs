@@ -63,7 +63,7 @@ fn deliver<D: Dispatch>(
 ) -> u32 {
     // The ladder reaches `anchor` through prior traffic in production; the
     // harness fabricates positions, so bootstrap it explicitly.
-    bus.framer.resync(anchor as u16);
+    bus.framer.resync::<[u8; RING_LEN]>(anchor as u16);
     deliver_next(bus, h, anchor, frame, now0, d)
 }
 
@@ -535,7 +535,7 @@ fn s11_break_after_covered_kills_staged_reply() {
     let anchor = 100usize;
     let fp = frame.len();
     h.ring.place(anchor, &frame);
-    bus.framer.resync(anchor as u16);
+    bus.framer.resync::<[u8; RING_LEN]>(anchor as u16);
     h.deadline.set_now(1000);
     h.ring.set_cursor(((anchor + 1) % RING_LEN) as u16);
     bus.on_break(&mut d);
@@ -650,7 +650,7 @@ fn enum_reply_draws_its_slot_delay() {
     let anchor = 100usize;
     let fp = frame.len();
     h.ring.place(anchor, &frame);
-    bus.framer.resync(anchor as u16);
+    bus.framer.resync::<[u8; RING_LEN]>(anchor as u16);
     h.deadline.set_now(1000);
     h.ring.set_cursor(((anchor + 1) % RING_LEN) as u16);
     bus.on_break(&mut d);
@@ -699,7 +699,7 @@ fn s13_frontier_write_stages_at_covered_commits_at_verdict() {
     let anchor = 100usize;
     let fp = frame.len();
     h.ring.place(anchor, &frame);
-    bus.framer.resync(anchor as u16);
+    bus.framer.resync::<[u8; RING_LEN]>(anchor as u16);
     h.deadline.set_now(1000);
     h.ring.set_cursor(((anchor + 1) % RING_LEN) as u16);
     bus.on_break(&mut d);
@@ -798,7 +798,7 @@ fn acked_write_commits_before_its_reply_triggers() {
     let anchor = 100usize;
     let fp = frame.len();
     h.ring.place(anchor, &frame);
-    bus.framer.resync(anchor as u16);
+    bus.framer.resync::<[u8; RING_LEN]>(anchor as u16);
     h.deadline.set_now(1000);
     h.ring.set_cursor(((anchor + 1) % RING_LEN) as u16);
     bus.on_break(&mut d);
@@ -1049,7 +1049,7 @@ fn garbled_status_len_is_caught_and_the_frame_behind_it_answers() {
     let (a, b) = (100, 100 + st.len());
     h.ring.place(a, &st);
     h.ring.place(b, &ping);
-    bus.framer.resync(a as u16);
+    bus.framer.resync::<[u8; RING_LEN]>(a as u16);
 
     h.deadline.set_now(1000);
     h.ring.set_cursor((a + 1) as u16);
@@ -1208,7 +1208,7 @@ fn complete_read_dispatches_inline() {
     let frame = instruction(ID, Opcode::Read, 0, &[0, 0, 4, 0]);
     let anchor = 100usize;
     h.ring.place(anchor, &frame);
-    bus.framer.resync(anchor as u16);
+    bus.framer.resync::<[u8; RING_LEN]>(anchor as u16);
     // The whole frame is already ringed when the (lagged) break delivers:
     // the fast path resolves it in this one wake.
     h.deadline.set_now(1000);
@@ -1250,7 +1250,7 @@ fn backlog_write_then_read_processes_in_order() {
     let anchor = 100usize;
     h.ring.place(anchor, &write);
     h.ring.place(anchor + write.len(), &read);
-    bus.framer.resync(anchor as u16);
+    bus.framer.resync::<[u8; RING_LEN]>(anchor as u16);
     h.deadline.set_now(1000);
     h.ring
         .set_cursor(((anchor + write.len() + read.len()) % RING_LEN) as u16);
@@ -1293,7 +1293,7 @@ fn break_service_before_drain_rechecks_and_answers() {
     let mut d = session.dispatcher(&shared);
 
     let anchor = 100usize;
-    bus.framer.resync(anchor as u16);
+    bus.framer.resync::<[u8; RING_LEN]>(anchor as u16);
     h.deadline.set_now(1000);
     // FE serviced with the cursor still AT the anchor: nothing new ringed.
     h.ring.set_cursor(anchor as u16);
@@ -1332,7 +1332,7 @@ fn spurious_wake_arms_recheck_and_resolves_by_data() {
     let mut d = session.dispatcher(&shared);
 
     let anchor = 100usize;
-    bus.framer.resync(anchor as u16);
+    bus.framer.resync::<[u8; RING_LEN]>(anchor as u16);
     h.deadline.set_now(1000);
     h.ring.set_cursor(anchor as u16);
     // Spurious entry: zero progress at service time -- the only trace is
@@ -1370,7 +1370,7 @@ fn spurious_wake_on_quiet_wire_costs_one_recheck() {
     let mut d = session.dispatcher(&shared);
 
     let anchor = 100usize;
-    bus.framer.resync(anchor as u16);
+    bus.framer.resync::<[u8; RING_LEN]>(anchor as u16);
     h.deadline.set_now(1000);
     h.ring.set_cursor(anchor as u16);
     bus.on_break(&mut d);
@@ -1414,7 +1414,7 @@ fn lagged_break_wakes_resolve_every_frame() {
     };
     let mut anchor = 0usize;
     let mut t = 1000u32;
-    bus.framer.resync(0);
+    bus.framer.resync::<[u8; RING_LEN]>(0);
     for _ in 0..BREAKS {
         h.ring.place(anchor, &frame);
         let wake = t + LAG;

@@ -1,7 +1,9 @@
 //! RX-side CRC feed/verify over the ring, plus the anchor's INST accessor.
 
+use dma_buffers::ring::RingArray;
 use osc_protocol::wire::Inst;
 
+use super::super::RxBytes;
 use super::ServoBus;
 use crate::traits::bus::{CrcEngine, Providers, RxRing};
 
@@ -18,30 +20,28 @@ impl<P: Providers> ServoBus<P> {
     #[cfg_attr(target_arch = "riscv32", inline(never))]
     #[rustc_align(4)]
     pub(super) fn crc_feed(&mut self, anchor: u16, footprint: u16) {
-        let ring = self.ring.bytes();
-        let len = ring.len();
         let anchor = anchor as usize;
-        let start = anchor + (anchor & 1);
-        let end = anchor + footprint as usize - 2;
-        let bulk_end = end - ((end - start) & 1);
+        let odd = anchor & 1;
+        // The even bulk of the covered span. The mask clears bit 0 and keeps
+        // the count below the ring length in one instruction.
+        let n = (footprint as usize).wrapping_sub(2 + odd) & (RxBytes::<P>::MASK & !1);
+        // SAFETY: `n` is below the ring length by the mask.
+        let bulk = unsafe { self.ring.bytes().region_unchecked(anchor + odd, n) };
         self.crc.reset();
-        if bulk_end <= len {
-            self.crc.feed(&ring[start..bulk_end]);
-        } else {
-            self.crc.feed(&ring[start..len]);
-            self.crc.feed(&ring[..bulk_end - len]);
+        let (head, tail) = bulk.segments();
+        self.crc.feed(head);
+        if !tail.is_empty() {
+            self.crc.feed(tail);
         }
     }
 
     /// The covered byte the even-bulk feed left behind, if the span was odd.
     fn crc_tail(&self, anchor: u16, footprint: u16) -> Option<u8> {
-        let ring = self.ring.bytes();
-        let len = ring.len();
         let anchor = anchor as usize;
         let start = anchor + (anchor & 1);
         let end = anchor + footprint as usize - 2;
         if (end - start) & 1 == 1 {
-            Some(ring[(end - 1) % len])
+            Some(self.ring.bytes().at(end - 1))
         } else {
             None
         }
@@ -53,10 +53,9 @@ impl<P: Providers> ServoBus<P> {
     /// a bad frame, and never wedges the wire. Requires a prior
     /// [`Self::crc_feed`] of the same span.
     pub(super) fn crc_verify(&mut self, anchor: u16, footprint: u16) -> bool {
-        let ring = self.ring.bytes();
         let covered = footprint as usize - 2;
         let end = anchor as usize + covered;
-        let wire = u16::from_le_bytes(tinyslice::ring_array(ring, end));
+        let wire = u16::from_le_bytes(self.ring.bytes().array(end));
         let tail = self.crc_tail(anchor, footprint);
         let mut budget = super::super::SPIN_PER_BYTE * covered as u32;
         loop {
@@ -78,7 +77,7 @@ impl<P: Providers> ServoBus<P> {
     /// Feed then verify the covered span against the wire CRC (the full,
     /// non-front-loaded path).
     pub(super) fn crc_ok(&mut self, anchor: u16, footprint: u16) -> bool {
-        if self.ring.bytes().is_empty() || (footprint as usize) < 2 {
+        if (footprint as usize) < 2 {
             return false;
         }
         self.crc_feed(anchor, footprint);
@@ -87,13 +86,11 @@ impl<P: Providers> ServoBus<P> {
 
     /// The four header bytes at the anchor (`[0x00][ID][LEN][INST]`).
     pub(super) fn ring_header(&self, anchor: u16) -> [u8; 4] {
-        tinyslice::ring_array(self.ring.bytes(), anchor as usize)
+        self.ring.bytes().array(anchor as usize)
     }
 
     /// The INST byte, 3 slots past the anchor (`[0x00][ID][LEN][INST]`).
     pub(super) fn ring_inst(&self, anchor: u16) -> Inst {
-        let ring = self.ring.bytes();
-        let len = ring.len();
-        Inst::from_byte(ring[(anchor as usize + 3) % len])
+        Inst::from_byte(self.ring.bytes().at(anchor as usize + 3))
     }
 }

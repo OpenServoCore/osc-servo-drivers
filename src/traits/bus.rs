@@ -2,16 +2,21 @@
 //! Owned by the bus driver; chip-side providers implement these over real
 //! peripherals (production) or recording mocks (tests).
 
+use dma_buffers::ring::{Ring, RingArray};
 use osc_servo_core::BaudRate;
 
 /// Counted circular RX DMA ring, armed once at boot (transport sec 5.2). The driver reads
 /// the cursor and ring bytes in place; it never drains, and never reloads
 /// except through [`Self::rearm`].
 pub trait RxRing {
-    /// The ring storage. Length must exceed the largest legal frame
-    /// ([`crate::bus::FRAME_MAX`]) with lap margin -- 512 on V006.
-    fn bytes(&self) -> &[u8];
-    /// Index where the next received byte will land (`LEN - NDTR`).
+    /// The ring storage. Its length must exceed the largest legal frame
+    /// ([`crate::bus::FRAME_MAX`]) with lap margin, 512 on V006. A ring that
+    /// cannot hold a frame fails the build.
+    type Bytes: RingArray<Item = u8>;
+    /// A view of the ring storage.
+    fn bytes(&self) -> Ring<Self::Bytes>;
+    /// Index where the next received byte will land (`LEN - NDTR`), passed
+    /// through [`Ring::observe`] so no ring read moves ahead of it.
     fn cursor(&self) -> u16;
 }
 

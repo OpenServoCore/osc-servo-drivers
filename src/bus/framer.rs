@@ -23,10 +23,10 @@
 //! than assumed, so the reply grid measured from these estimates never fires
 //! into a frame's own tail.
 
+use dma_buffers::ring::{Ring, RingArray};
 use osc_protocol::frame::Header;
 use osc_protocol::wire;
 
-use super::ring_wrap;
 use crate::traits::bus::tick_reached;
 
 /// A resolved frame's location in the ring: anchor index + ring-byte count,
@@ -200,8 +200,11 @@ impl Framer {
 
     /// Re-sync the ladder to a known ring position -- bootstrap only (boot is
     /// position 0 by construction; rescue reads a provably-still cursor).
-    pub fn resync(&mut self, cursor: u16) {
-        self.anchor = cursor;
+    /// Masked: a cursor read while the DMA count reloads is the ring length,
+    /// and every anchor store keeps `anchor < LEN`, which the anchor read in
+    /// [`Self::resolve`] relies on.
+    pub fn resync<A: RingArray>(&mut self, cursor: u16) {
+        self.anchor = Ring::<A>::index(cursor as usize) as u16;
         self.frontier = Frontier::idle();
     }
 
@@ -210,21 +213,21 @@ impl Framer {
     /// trusted. Resume the hunt one byte past the rejected anchor -- a real
     /// frame hiding inside the rejected span (e.g. behind noise) is still
     /// found and CRC-gated (protocol sec 3.3).
-    pub fn on_frame_rejected(&mut self, anchor: u16, ring_len: usize) {
+    pub fn on_frame_rejected<A: RingArray>(&mut self, anchor: u16) {
         // The fault is already counted (`crc_fail`); the hunt is recovery.
         self.hunting = true;
-        self.anchor = ring_wrap(anchor as usize + 1, ring_len) as u16;
+        self.anchor = Ring::<A>::index(anchor as usize + 1) as u16;
         self.frontier = Frontier::idle();
     }
 
     /// The composite knows a resolved frame's LEN is wrong (protocol sec 5: a waited
     /// status the GREAD rules out): a framing drop, counted once per episode,
     /// then the hunt resumes one byte in as for a CRC reject.
-    pub fn on_frame_misframed(&mut self, anchor: u16, ring_len: usize) {
+    pub fn on_frame_misframed<A: RingArray>(&mut self, anchor: u16) {
         if !self.hunting {
             self.drops = self.drops.wrapping_add(1);
         }
-        self.on_frame_rejected(anchor, ring_len);
+        self.on_frame_rejected::<A>(anchor);
     }
 
     /// The composite verified a resolved frame: the ladder is trusted again;
@@ -255,10 +258,9 @@ impl Framer {
     /// cursor with the ladder more than a byte behind it: its `0x00`, or the
     /// ID that follows the break's tail when the byte drained first, has not
     /// rung, so whether it ends the frontier is not yet in the ring.
-    pub fn relook(&self, ring: &[u8], cursor: u16) -> Option<u32> {
-        let len = ring.len();
-        let ahead = dist(cursor, self.anchor, len);
-        if len == 0 || ahead == 0 || ring[ring_wrap(self.anchor as usize, len)] != BREAK_RING_BYTE {
+    pub fn relook<A: RingArray<Item = u8>>(&self, ring: Ring<A>, cursor: u16) -> Option<u32> {
+        let ahead = Ring::<A>::dist(self.anchor as usize, cursor as usize) as u16;
+        if ahead == 0 || ring.at(self.anchor as usize) != BREAK_RING_BYTE {
             return Some(0);
         }
         (self.stamp == Some(cursor) && ahead > 1).then_some(1)
@@ -268,19 +270,17 @@ impl Framer {
     /// the stream). The composite loops until `None`/`Wait`. `cursor` is the
     /// live DMA cursor read at call time -- progress truth, not a stale event
     /// snapshot. `needs` classifies a frontier frame from its header.
-    pub fn resolve(
+    pub fn resolve<A: RingArray<Item = u8>>(
         &mut self,
-        ring: &[u8],
+        ring: Ring<A>,
         cursor: u16,
         now: u32,
         tpb: u32,
         needs: impl FnOnce(&Header) -> FrameNeeds,
     ) -> FramerOut {
-        let len = ring.len();
-        if len == 0 {
-            return FramerOut::None; // defensive: no ring to resolve against
-        }
-        let mut received = dist(cursor, self.anchor, len);
+        // Lap-blind: the ring is far larger than one frame, so the distance
+        // cannot alias within a frame's window (transport sec 5).
+        let mut received = Ring::<A>::dist(self.anchor as usize, cursor as usize) as u16;
         if received == 0 {
             self.frontier = Frontier::idle();
             return FramerOut::None; // ladder caught up; wait for wire
@@ -294,15 +294,23 @@ impl Framer {
         let mut budget = HUNT_BYTES_PER_WAKE;
         loop {
             let a = self.anchor as usize;
-            let plausible = ring[a] == BREAK_RING_BYTE
-                && (received < HEADER_SPAN_BYTES || ring[ring_wrap(a + 2, len)] >= 3);
+            // The anchor byte is read through a slice over the whole ring,
+            // not `Ring::at`: the slice's bounds check keeps the resolve
+            // paths' register allocation, which every other form loses (up
+            // to ~39 HCLK per resolve). Every anchor store is masked, so the
+            // check never fails.
+            // SAFETY: the ring's storage, valid for `LEN` bytes. The slice
+            // lives for one load.
+            let bytes = unsafe { core::slice::from_raw_parts(ring.as_ptr(), A::LEN) };
+            let plausible = bytes[a] == BREAK_RING_BYTE
+                && (received < HEADER_SPAN_BYTES || ring.at(a + 2) >= 3);
             if plausible {
                 break;
             }
             // Skipping noise sacrifices nothing: scan silently. Sacrificed
             // FRAMES are counted where they die (giveup / straddle / crc_fail).
             self.hunting = true;
-            self.anchor = ring_wrap(a + 1, len) as u16;
+            self.anchor = Ring::<A>::index(a + 1) as u16;
             self.frontier = Frontier::idle();
             received -= 1;
             if received == 0 {
@@ -317,21 +325,21 @@ impl Framer {
         // break lies inside is junk, dead with no horizon, and the hunt goes
         // on one byte in. A whole frame is the CRC's alone.
         let a = self.anchor as usize;
-        let whole = received >= HEADER_SPAN_BYTES
-            && received >= wire::footprint(ring[ring_wrap(a + 2, len)]) as u16;
+        let whole =
+            received >= HEADER_SPAN_BYTES && received >= wire::footprint(ring.at(a + 2)) as u16;
         if !whole && let Some(s) = self.stamp {
             // A stamp one past the anchor over a data byte is the
             // candidate's own break, latched after its `0x00` drained (an ID
             // is never `0x00`); one at the cursor has not rung.
-            let off = dist(s, a as u16, len);
+            let off = Ring::<A>::dist(a, s as usize) as u16;
             if off > received {
                 self.stamp = None; // behind the ladder: spent
             } else if off != 0
                 && off < received
-                && (off != 1 || ring[ring_wrap(s as usize, len)] == BREAK_RING_BYTE)
+                && (off != 1 || ring.at(s as usize) == BREAK_RING_BYTE)
             {
                 self.sacrifice();
-                self.anchor = ring_wrap(a + 1, len) as u16;
+                self.anchor = Ring::<A>::index(a + 1) as u16;
                 self.frontier = Frontier::idle();
                 return FramerOut::Cut;
             }
@@ -340,19 +348,19 @@ impl Framer {
             let aim = now
                 .wrapping_add(wire_lead((HEADER_SPAN_BYTES - received) as u32, tpb))
                 .wrapping_add(tpb / BREAK_TAIL_EPS_DIV);
-            return self.wait(aim, now, tpb, cursor, len);
+            return self.wait::<A>(aim, now, tpb, cursor);
         }
         // Header readable: geometry pre-checked by the scan. The composite's
         // decoder owns addressing/opcode (a foreign frame still advances the
         // ladder; its bytes occupy the ring either way).
-        let hb: [u8; Header::SIZE] = tinyslice::ring_array(ring, self.anchor as usize);
+        let hb: [u8; Header::SIZE] = ring.array(self.anchor as usize);
         let h = Header::from_bytes(&hb);
         let footprint = h.frame_end() as u16;
         if received >= footprint {
             // Complete -- the fast path: process now; the frame ended in the
             // past, so the estimate degenerates to elastic `now`.
             let anchor = self.anchor;
-            self.anchor = ring_wrap(anchor as usize + footprint as usize, len) as u16;
+            self.anchor = Ring::<A>::index(anchor as usize + footprint as usize) as u16;
             self.frontier = Frontier::idle();
             return FramerOut::Frame(FrameSpan {
                 anchor,
@@ -366,7 +374,7 @@ impl Framer {
             // Aim past the horizon: `wait` caps every aim at it, so the
             // horizon is this frame's only wake.
             let aim = now.wrapping_add(STARVE_GIVEUP_BYTES.wrapping_mul(tpb));
-            return self.wait(aim, now, tpb, cursor, len);
+            return self.wait::<A>(aim, now, tpb, cursor);
         }
         let end_next = needs == FrameNeeds::End || self.frontier.covered;
         if !end_next && missing <= COVERED_TAIL_BYTES {
@@ -397,7 +405,7 @@ impl Framer {
             missing - COVERED_TAIL_BYTES
         };
         let aim = now.wrapping_add(wire_lead(to_target, tpb));
-        self.wait(aim, now, tpb, cursor, len)
+        self.wait::<A>(aim, now, tpb, cursor)
     }
 
     /// Progress-track the frontier and wake at the sooner of the aim and the
@@ -407,12 +415,12 @@ impl Framer {
     /// sole death authority: a wire that makes NO progress for
     /// [`STARVE_GIVEUP_BYTES`] declares the partial dead regardless of the
     /// aim (a junk header's far-future footprint must not park the ladder).
-    fn wait(&mut self, aim: u32, now: u32, tpb: u32, cursor: u16, len: usize) -> FramerOut {
+    fn wait<A: RingArray>(&mut self, aim: u32, now: u32, tpb: u32, cursor: u16) -> FramerOut {
         let giveup_span = STARVE_GIVEUP_BYTES.wrapping_mul(tpb);
         let stalled = self.frontier.observed && cursor == self.frontier.seen;
         self.frontier.advance(cursor, now);
         if stalled && tick_reached(now, self.frontier.progress_tick.wrapping_add(giveup_span)) {
-            return self.give_up(len, now);
+            return self.give_up::<A>(now);
         }
         // A long wait is bounded by the horizon, so death is decidable the
         // moment it falls due: a junk header's far-future footprint costs
@@ -432,9 +440,9 @@ impl Framer {
     /// found, CRC-gated (protocol sec 3.3). The fault contract: a phantom born from
     /// garble dies by footprint-fill CRC, by a later break's hardware
     /// position, or by starve, never by a wake's.
-    fn give_up(&mut self, len: usize, now: u32) -> FramerOut {
+    fn give_up<A: RingArray>(&mut self, now: u32) -> FramerOut {
         self.sacrifice();
-        self.anchor = ring_wrap(self.anchor as usize + 1, len) as u16;
+        self.anchor = Ring::<A>::index(self.anchor as usize + 1) as u16;
         self.frontier = Frontier::idle();
         FramerOut::Wait(now) // pend-on-past re-entry: hunt continues
     }
@@ -448,14 +456,6 @@ impl Framer {
             self.hunting = true;
         }
     }
-}
-
-/// Wrap-distance from `anchor` to `cursor` (bytes ringed since the anchor).
-/// The ring is far larger than one frame, so this cannot alias within a
-/// frame's window (transport sec 5).
-#[inline]
-fn dist(cursor: u16, anchor: u16, len: usize) -> u16 {
-    ring_wrap((cursor as usize + len) - anchor as usize, len) as u16
 }
 
 #[cfg(test)]

@@ -1,8 +1,8 @@
 //! Hand-rolled fake providers for the `ServoBus` composite. Not mockall:
-//! `RxRing::bytes(&self) -> &[u8]` and the stateful cursor fight mockall's
-//! lifetime model, so these follow the state-companion spirit -- cloneable
-//! `Rc` handles the test configures and inspects, one of which is moved into
-//! the driver.
+//! the ring storage and the stateful cursor fight mockall's lifetime model,
+//! so these follow the state-companion spirit. They are cloneable `Rc`
+//! handles the test configures and inspects, one of which is moved into the
+//! driver.
 
 use core::cell::{Cell, UnsafeCell};
 use std::boxed::Box;
@@ -11,6 +11,7 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 use std::vec::Vec;
 
+use dma_buffers::ring::Ring;
 use osc_protocol::crc::update as osc_crc_continue;
 use osc_servo_core::BaudRate;
 
@@ -25,7 +26,8 @@ pub const RING_LEN: usize = 512;
 struct RingBuf([u8; RING_LEN]);
 
 struct RingState {
-    buf: UnsafeCell<RingBuf>,
+    // Leaked: a ring view needs storage that lives for the whole program.
+    buf: &'static UnsafeCell<RingBuf>,
     cursor: Cell<u16>,
 }
 
@@ -36,18 +38,18 @@ pub struct FakeRing(Rc<RingState>);
 impl FakeRing {
     pub fn new() -> Self {
         FakeRing(Rc::new(RingState {
-            buf: UnsafeCell::new(RingBuf([0; RING_LEN])),
+            buf: Box::leak(Box::new(UnsafeCell::new(RingBuf([0; RING_LEN])))),
             cursor: Cell::new(0),
         }))
     }
 
     /// Lay bytes into the ring at `at` (wrapping), before any event fires.
     pub fn place(&self, at: usize, bytes: &[u8]) {
-        // SAFETY: test-only, single-threaded; scenarios never call `place`
-        // while a `bytes()` slice is live.
-        let buf = unsafe { &mut (*self.0.buf.get()).0 };
+        let buf = self.0.buf.get().cast::<u8>();
         for (i, &b) in bytes.iter().enumerate() {
-            buf[(at + i) % RING_LEN] = b;
+            // SAFETY: test-only, single-threaded; scenarios never call
+            // `place` while a slice of the ring is live.
+            unsafe { buf.add((at + i) % RING_LEN).write(b) };
         }
     }
 
@@ -63,11 +65,12 @@ impl Default for FakeRing {
 }
 
 impl RxRing for FakeRing {
-    fn bytes(&self) -> &[u8] {
-        // SAFETY: test-only aliasing; the buffer is never mutated while a
-        // returned slice is live (see `place`).
-        let arr: &[u8; RING_LEN] = unsafe { &(*self.0.buf.get()).0 };
-        &arr[..]
+    type Bytes = [u8; RING_LEN];
+
+    fn bytes(&self) -> Ring<Self::Bytes> {
+        // SAFETY: leaked storage, valid for the program; `place` writes it
+        // only between driver calls (see there).
+        unsafe { Ring::from_ptr(&raw const (*self.0.buf.get()).0) }
     }
 
     fn cursor(&self) -> u16 {
