@@ -122,8 +122,8 @@ impl TrimLoop {
 }
 
 /// Exact `err * 1_000_000 / span`, truncated toward zero. Hand-rolled
-/// restoring division: the chip has no divider and the soft-arith gate bans
-/// the libcall. Every feeder gates |err| <= span and 1e6 < 2^20, so the
+/// restoring division: the chip has no divider and the image links no
+/// soft-arith libcall (v006-performance sec 7). Every feeder gates |err| <= span and 1e6 < 2^20, so the
 /// quotient fits 20 bits; every u64 op here lowers inline on rv32+zmmul.
 fn ppm(err: i32, span: u32) -> i32 {
     debug_assert!(span != 0);

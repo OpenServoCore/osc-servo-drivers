@@ -3,9 +3,13 @@
 The servo-side transport of the osc-native protocol: how a sub-$0.20 MCU
 with no input capture and no crystal turns break-framed wire traffic into
 dispatched instructions and on-grid replies. Companion pillars:
-the protocol specification (the wire; protocol sec 3.4 is the two-signal
-fault contract), `driver-pattern.md` (the layering). `[Fn]` cites the measured
-foundation in `osc-native-protocol.md` sec 11.
+the [protocol specification](https://github.com/OpenServoCore/osc-protocol/blob/main/docs/specification.md)
+(the wire, with the two-signal fault contract in protocol sec 3.4) and
+[driver-pattern.md](driver-pattern.md) (the layering). `[Fn]` cites the
+measured foundation in sec 11 of
+[osc-native-protocol.md](https://github.com/OpenServoCore/open-servo-core/blob/main/docs/osc-native-protocol.md#11-measured-foundation).
+That file is the design record of the protocol, in the open-servo-core
+archive.
 
 Code is authoritative; when this doc and the code disagree, fix the doc.
 
@@ -248,10 +252,10 @@ whole in the ring, however many data bytes a late service finds ringed
 behind it (under 1M bursts the frame-end body spans the next detector
 fire, so every wake lands a byte-time or more late, with data bytes
 newest). A CAL ruler mark needs neither: it is its detector's hardware
-stamp (sec 8). DES: `tests/break_wake.rs` runs its pins with the wake ahead of
-its byte, behind it, and alternating between the two;
-`lagged_break_wakes_resolve_every_frame` serves every wake 2.5 byte-times
-late.
+stamp (sec 8). DES: `tests/break_wake.rs` in osc-integration runs its
+pins with the wake ahead of its byte, behind it, and alternating between
+the two. `lagged_break_wakes_resolve_every_frame` serves every wake 2.5
+byte-times late.
 
 ### 5.2 The ring is the queue
 
@@ -528,8 +532,8 @@ self-measured, CAL to CAL over the steps applied between (chip steps are
 nonuniform, 1.4-3.2k ppm; sanity-banded 0.8-4k). The total is applied via
 HSITRIM between frames and mirrored read-only at
 TELEMETRY `trim_steps`. Wire format and rules are normative in
-protocol sec 8.3. DES:
-`tests/trim.rs` - trains converge/reject/watchdog, every mark served
+protocol sec 8.3. DES: `tests/trim.rs` in osc-integration - trains
+converge/reject/watchdog, every mark served
 U(0, 60) us late reads within 0.1 step (`cal_ruler_ignores_wake_lag`),
 traffic stamps never reach the ruler
 (`cal_ruler_opens_on_the_first_mark_after_traffic`), traffic never trims
@@ -547,9 +551,9 @@ The zero-gap argument, from first principles:
 2. **Backlog.** Bounded by the ring (512 B ≈ 15 minimal hot-loop frames).
    The consumer outruns the wire (~2× worst case); sustained overrun is a
    THROUGHPUT invariant, pinned by the discrete-event flood test
-   (`zero_gap_flood` in `hot_loop.rs`: 100 zero-gap minimal writes +
-   READ, ring laps ~2×, dispatch-cost sweep inside the contract, zero
-   loss at 1M and 3M), not by a runtime guard.
+   (`zero_gap_flood` in `tests/hot_loop.rs` of osc-integration: 100
+   zero-gap minimal writes + READ, ring laps ~2×, dispatch-cost sweep
+   inside the contract, zero loss at 1M and 3M), not by a runtime guard.
 3. **Ordering.** At most one pending-verdict frame at a time (sec 6), so the
    in-order ring walk preserves frame order. A backlog write commits
    before the frame behind it dispatches - DES-pinned by
