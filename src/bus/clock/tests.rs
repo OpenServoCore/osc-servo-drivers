@@ -38,8 +38,7 @@ const DETUNE_BAUD: f64 = 993_103.0;
 const COARSE_STEP_PPM: f64 = 3_000.0;
 /// Finest bench chip step.
 const FINE_STEP_PPM: f64 = 1_400.0;
-/// Per-code step spread of the nonuniform chip, +/- fraction (bringup kb
-/// trim-validation model).
+/// Per-code step spread of the nonuniform chip, +/- fraction.
 const STEP_SPREAD: f64 = 0.15;
 const CHIPS: [Steps; 3] = [
     Steps::Uniform(COARSE_STEP_PPM),
@@ -47,8 +46,8 @@ const CHIPS: [Steps; 3] = [
     Steps::Uniform(FINE_STEP_PPM),
 ];
 
-/// Per-train ruler noise sd the gate runs at (bringup kb trim-stepfx
-/// model: 415-600 ppm, not yet bench-measured).
+/// Per-train ruler noise sd the gate runs at (modelled at 415-600 ppm, not
+/// yet bench-measured).
 const GATE_NOISE_PPM: f64 = 600.0;
 const BAND_K: f64 = 3.0;
 /// P(|z| > BAND_K) for a standard normal.
