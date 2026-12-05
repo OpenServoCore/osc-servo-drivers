@@ -50,7 +50,6 @@ impl Slot {
     }
 }
 
-#[rustc_align(4)]
 pub fn decode(frame: FrameBytes<'_>, id: u8) -> Decoded<'_> {
     let (Ok(b0), Ok(b1), Ok(b2), Ok(b3)) = (frame.get(0), frame.get(1), frame.get(2), frame.get(3))
     else {

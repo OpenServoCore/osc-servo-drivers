@@ -202,7 +202,6 @@ impl<W: TxWire> TxEngine<W> {
     /// snapshotted through the CRC engine's stable buffer behind the header -
     /// wire and CRC both stream the one contiguous snapshot, so a scattered
     /// read costs the same single copy as a plain read (transport sec 4).
-    #[rustc_align(4)]
     pub fn stage_gather<C: CrcEngine>(
         &mut self,
         crc: &mut C,
@@ -253,7 +252,6 @@ impl<W: TxWire> TxEngine<W> {
     /// consumers). Out of line: inlined, its registers spill on the
     /// short-reply paths.
     #[inline(never)]
-    #[rustc_align(4)]
     fn stage_snapshot<C: CrcEngine>(
         &mut self,
         crc: &mut C,
