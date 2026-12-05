@@ -268,7 +268,6 @@ impl<P: Providers> ServoBus<P> {
     /// Returns `Some` while this wake's byte, or the byte that judges its
     /// stamp, has not rung: the caller re-inspects that many byte-times
     /// past one.
-    #[rustc_align(4)]
     fn serve_break<D: Dispatch>(&mut self, d: &mut D) -> Option<u32> {
         self.framer.stamped(self.stamps.newest());
         self.drive_framer(d);
@@ -426,7 +425,6 @@ impl<P: Providers> ServoBus<P> {
     /// the covered window does, routinely) must pend it, not push it behind
     /// every future slot (bench signature: deadline B riding the +100 us
     /// rescue wake).
-    #[rustc_align(4)]
     fn arm_deadline(&mut self) {
         let now = self.deadline.now();
         let remaining = |at: u32| {
