@@ -1,4 +1,4 @@
-//! osc-native transport composite (`docs/osc-native-protocol.md`, driver-pattern
+//! osc-native transport composite (osc-protocol `docs/specification.md`, driver-pattern
 //! sec 4, sec 5.4). Routes break/deadline/TX events between the four sub-drivers
 //! (`Framer`, `Chain`, `TxEngine`, `ClockDiscipline`), owns the one hardware CRC
 //! engine both TX generation and RX validation share, and muxes their

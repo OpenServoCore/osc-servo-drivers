@@ -1,8 +1,11 @@
 [package]
 name    = "osc-servo-drivers"
-version = "0.0.0"
-edition.workspace = true
-license.workspace = true
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "Chip-independent drivers of the OpenServoCore servo: the osc-native bus, the telemetry lane, the clock discipline and the LED, over traits a chip crate implements."
+repository  = "https://github.com/OpenServoCore/osc-servo-drivers"
+readme      = "README.md"
 
 [features]
 # Hot-path probe bodies (crate::bench): counters in no_mangle statics the
@@ -10,21 +13,20 @@ license.workspace = true
 bench = []
 # TEL step stamps (crate::bench::TEL_COST): a measurement image only.
 bench-telcost = ["bench"]
-defmt = ["osc-log/defmt", "osc-servo-core/defmt"]
-log   = ["osc-log/log"]
+defmt = ["osc-servo-core/defmt"]
+log   = ["osc-servo-core/log"]
 mocks = ["dep:mockall"]
 
 [dependencies]
-osc-servo-core.workspace = true
-osc-log.workspace = true
-osc-protocol.workspace = true
-osc-servo-abi.workspace = true
-control-table.workspace = true
-dma-buffers.workspace = true
-heapless.workspace = true
+osc-servo-core           = { git = "https://github.com/OpenServoCore/osc-servo-core", branch = "main" }
+osc-protocol           = { git = "https://github.com/OpenServoCore/osc-protocol", branch = "main" }
+osc-servo-abi           = { git = "https://github.com/OpenServoCore/osc-servo-abi", branch = "main" }
+control-table           = { git = "https://github.com/OpenServoCore/control-table", branch = "main" }
+dma-buffers           = { git = "https://github.com/OpenServoCore/dma-buffers", branch = "main" }
+heapless           = "0.9"
 mockall            = { version = "0.14", optional = true }
 
 [dev-dependencies]
-osc-protocol.workspace = true
-heapless.workspace = true
+osc-protocol           = { git = "https://github.com/OpenServoCore/osc-protocol", branch = "main" }
+heapless           = "0.9"
 mockall      = "0.14"

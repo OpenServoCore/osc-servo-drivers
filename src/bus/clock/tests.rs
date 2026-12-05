@@ -16,7 +16,7 @@ use std::collections::VecDeque;
 const TICKS_PER_US: u32 = 48;
 /// V006 HSITRIM nominal: 60 kHz per step on the 24 MHz HSI.
 const STEP_NOMINAL_PPM: u32 = 2_500;
-/// The bench CAL train (tools/bench hardware trim.rs).
+/// The bench CAL train (osc-bench hardware trim.rs).
 const GAP_US: u16 = 400;
 const GAPS: u8 = 8;
 const SPAN_US: f64 = GAP_US as f64 * GAPS as f64;
@@ -24,14 +24,14 @@ const SPAN_US: f64 = GAP_US as f64 * GAPS as f64;
 const STEPS_MAX: i32 = osc_servo_abi::device::CAL_TRAIN_STEPS_MAX as i32;
 const TOTAL_MAX: i32 = osc_servo_abi::device::CAL_TOTAL_STEPS_MAX as i32;
 const CODES: usize = 2 * TOTAL_MAX as usize;
-/// Trains a boot anchor may take (tools/bench `ANCHOR_TRAINS_MAX`).
+/// Trains a boot anchor may take (osc-bench `ANCHOR_TRAINS_MAX`).
 const SETTLE_TRAINS: usize = (TOTAL_MAX as usize).div_ceil(STEPS_MAX as usize) + 3;
 /// Local ticks between trains: only moves the stamps through the u32 wrap.
 const CAL_PERIOD_TICKS: u32 = 480_000_017;
 /// One 0x00 character's low time in bits: the break the wake stamps.
 const BREAK_BITS: f64 = 10.0;
 const BOOT_BAUD: f64 = 1_000_000.0;
-/// One BRR step off 1M (tools/bench `DETUNE_BAUD`).
+/// One BRR step off 1M (osc-bench `DETUNE_BAUD`).
 const DETUNE_BAUD: f64 = 993_103.0;
 
 /// Bench chip: median self-measured step effect 2968 ppm/step.
