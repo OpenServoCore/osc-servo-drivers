@@ -19,7 +19,7 @@ use crate::bus::ServoBus;
 use crate::bus::snapshot::{Beat, Buf, gather};
 use crate::traits::bus::{BreakStamps, CrcEngine, Deadline, Providers, RxRing, TxWire, UsartBaud};
 
-/// Ring length -- even and larger than `FRAME_MAX` (matches the V006 512 B ring).
+/// Ring length - even and larger than `FRAME_MAX` (matches the V006 512 B ring).
 pub const RING_LEN: usize = 512;
 
 #[repr(align(2))]
@@ -134,7 +134,7 @@ impl Deadline for FakeDeadline {
     }
 }
 
-/// Software osc-CRC accumulator with an immediate result -- asserts even feeds
+/// Software osc-CRC accumulator with an immediate result - asserts even feeds
 /// (F12) exactly like the `tx` engine tests.
 pub struct FakeCrc {
     state: u16,
@@ -267,7 +267,7 @@ impl FakeWire {
         self.0.log.borrow().contains(&WireEvent::Start)
     }
 
-    /// Concatenated `Send` bytes -- the reply frame minus its `0x00` prefix.
+    /// Concatenated `Send` bytes - the reply frame minus its `0x00` prefix.
     pub fn sent(&self) -> Vec<u8> {
         let mut out = Vec::new();
         for e in self.0.log.borrow().iter() {

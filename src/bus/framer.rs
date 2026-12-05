@@ -5,7 +5,7 @@
 //! sampled: frames are contiguous, so `next anchor = anchor + footprint`,
 //! bootstrapped only at provably-quiet moments (boot = index 0, rescue = a
 //! still cursor). Every legal frame fits whole in the ring (258 B max vs
-//! 512 B, protocol sec 3.1), so resolution is a pure function of ring content -- the
+//! 512 B, protocol sec 3.1), so resolution is a pure function of ring content - the
 //! clock only schedules *when to look again* for the one frame still
 //! arriving (the frontier). A frame with bytes beyond its end is complete
 //! by construction and resolves with zero clock involvement, however late
@@ -15,7 +15,7 @@
 //! lies inside (a frame never straddles a break), and never accepts one.
 //!
 //! TIME is derived the way position is (the same stream-derivation extended
-//! to the clock): every aim and estimate is `now + missing*tpb` -- the bytes
+//! to the clock): every aim and estimate is `now + missing*tpb` - the bytes
 //! still owed, at wire pace. An FE carries neither position nor time; it is
 //! only a wake. ISR delivery lag cancels out of every projection (`now` and
 //! the cursor advance together), bounding the error to under one byte-time,
@@ -47,11 +47,11 @@ pub enum FramerOut {
     None,
     /// Arm/refresh the framer deadline at this absolute tick (frontier only).
     Wait(u32),
-    /// The frontier frame's CRC-covered span is fully ringed -- only the two
-    /// wire-CRC bytes are still inbound -- so the composite may front-load the
+    /// The frontier frame's CRC-covered span is fully ringed - only the two
+    /// wire-CRC bytes are still inbound - so the composite may front-load the
     /// CRC feed + dispatch now. The frame-end deadline is already armed at
     /// `end_due`; the matching [`FramerOut::Frame`] follows there. Emitted at
-    /// most once per frame, never for backlog frames (they are complete --
+    /// most once per frame, never for backlog frames (they are complete -
     /// there is nothing left to overlap with).
     Covered { span: FrameSpan, end_due: u32 },
     /// A whole frame is in the ring (geometry pre-validated); the ladder has
@@ -86,7 +86,7 @@ const BREAK_RING_BYTE: u8 = 0x00;
 
 // Header-aim epsilon (half a byte-time): the break rings at its FE point,
 // ~4 bit-times before the line rises [F5], so the first data byte starts
-// that far outside the byte cadence -- header aims bridge the tail or they
+// that far outside the byte cadence - header aims bridge the tail or they
 // land one self-paced re-wake early. Data-anchored aims (covered, end)
 // need no epsilon: `now` is at-or-past the last completion, so a cadence
 // projection is never early, and the drift pad covers the rest.
@@ -102,7 +102,7 @@ const COVERED_TAIL_BYTES: u32 = 2;
 
 // Dead-transmitter detector: a frontier whose ring made no progress for this
 // many byte-times is a sacrificed partial (host died, or a junk header's
-// footprint trapped the ladder) -- the hunt resumes one byte in (protocol sec 3.3).
+// footprint trapped the ladder) - the hunt resumes one byte in (protocol sec 3.3).
 // Generous by design: a live host's feeder can stall mid-frame (bench: a
 // soft-timed host's feeder bubbles paused the wire ~100 us mid-write and an
 // 8-byte horizon sacrificed live partials), waiting is free under break framing
@@ -114,7 +114,7 @@ const STARVE_GIVEUP_BYTES: u32 = osc_protocol::wire::STARVE_HORIZON_BYTE_TIMES;
 // composite's drive loop re-enters via pend-on-past.
 const HUNT_BYTES_PER_WAKE: u16 = 64;
 
-/// Wire time for `bytes` more bytes at `tpb`, drift-padded -- the one
+/// Wire time for `bytes` more bytes at `tpb`, drift-padded - the one
 /// projection formula behind every aim and estimate.
 #[inline]
 fn wire_lead(bytes: u32, tpb: u32) -> u32 {
@@ -122,7 +122,7 @@ fn wire_lead(bytes: u32, tpb: u32) -> u32 {
     t.wrapping_add(t >> DRIFT_SHIFT)
 }
 
-/// Frontier bookkeeping -- schedule hints only; the ring stays the truth.
+/// Frontier bookkeeping - schedule hints only; the ring stays the truth.
 struct Frontier {
     /// Covered checkpoint emitted for the frame at the ladder anchor.
     covered: bool,
@@ -198,7 +198,7 @@ impl Framer {
         self.drops
     }
 
-    /// Re-sync the ladder to a known ring position -- bootstrap only (boot is
+    /// Re-sync the ladder to a known ring position - bootstrap only (boot is
     /// position 0 by construction; rescue reads a provably-still cursor).
     /// Masked: a cursor read while the DMA count reloads is the ring length,
     /// and every anchor store keeps `anchor < LEN`, which the anchor read in
@@ -210,7 +210,7 @@ impl Framer {
 
     /// The composite rejected a resolved frame (CRC fail): the header that
     /// sized the stride was itself unverified, so the stride cannot be
-    /// trusted. Resume the hunt one byte past the rejected anchor -- a real
+    /// trusted. Resume the hunt one byte past the rejected anchor - a real
     /// frame hiding inside the rejected span (e.g. behind noise) is still
     /// found and CRC-gated (protocol sec 3.3).
     pub fn on_frame_rejected<A: RingArray>(&mut self, anchor: u16) {
@@ -245,7 +245,7 @@ impl Framer {
     }
 
     /// A rejected probe (a hunt candidate that failed CRC) is scan noise,
-    /// not a received frame -- the composite uses this to keep `crc_fail`
+    /// not a received frame - the composite uses this to keep `crc_fail`
     /// meaning "a trusted frame failed", once per episode.
     pub fn probing(&self) -> bool {
         self.hunting
@@ -268,7 +268,7 @@ impl Framer {
 
     /// One resolution step against the CURRENT ring state (data-first from
     /// the stream). The composite loops until `None`/`Wait`. `cursor` is the
-    /// live DMA cursor read at call time -- progress truth, not a stale event
+    /// live DMA cursor read at call time - progress truth, not a stale event
     /// snapshot. `needs` classifies a frontier frame from its header.
     pub fn resolve<A: RingArray<Item = u8>>(
         &mut self,
@@ -287,7 +287,7 @@ impl Framer {
         }
         // The ladder's first byte must be a break with plausible geometry
         // (LEN covers INST + CRC). Anything else means the stream lost or
-        // gained bytes (noise, or a sacrificed partial): HUNT -- scan forward
+        // gained bytes (noise, or a sacrificed partial): HUNT - scan forward
         // for the next plausible candidate; the CRC gates everything
         // downstream, so a wrong candidate costs nothing but the scan
         // (protocol sec 3.3). Bounded per wake; counted once per episode.
@@ -357,7 +357,7 @@ impl Framer {
         let h = Header::from_bytes(&hb);
         let footprint = h.frame_end() as u16;
         if received >= footprint {
-            // Complete -- the fast path: process now; the frame ended in the
+            // Complete - the fast path: process now; the frame ended in the
             // past, so the estimate degenerates to elastic `now`.
             let anchor = self.anchor;
             self.anchor = Ring::<A>::index(anchor as usize + footprint as usize) as u16;
@@ -378,9 +378,9 @@ impl Framer {
         }
         let end_next = needs == FrameNeeds::End || self.frontier.covered;
         if !end_next && missing <= COVERED_TAIL_BYTES {
-            // Covered checkpoint: freeze the wire-end estimate here -- the
+            // Covered checkpoint: freeze the wire-end estimate here - the
             // tightest projection this frame gets (missing <= 2, so the
-            // ring-cadence error is under a byte-time) -- and hand the
+            // ring-cadence error is under a byte-time) - and hand the
             // composite the overlap window. This branch returns before
             // `wait`, so advance the progress watermark here too.
             self.frontier.advance(cursor, now);

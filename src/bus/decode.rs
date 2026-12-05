@@ -22,7 +22,7 @@ use osc_servo_core::traits::{Request, RequestCtx};
 
 /// What the frame is, from the composite's point of view.
 pub enum Decoded<'a> {
-    /// Status frame (INST bit 7): a chain predecessor's reply -- snoop it.
+    /// Status frame (INST bit 7): a chain predecessor's reply - snoop it.
     Status,
     /// Not addressed to us (or a group op that doesn't list us): ignore.
     Skip,
@@ -131,7 +131,7 @@ fn plain<'a>(op: Opcode, inst: Inst, frame_id: Id, pay: FrameBytes<'a>, own: Id)
                     },
                     Err(_) => Request::Unsupported,
                 },
-                // protocol sec 8.3: broadcast-only -- a unicast CAL's ack would put our
+                // protocol sec 8.3: broadcast-only - a unicast CAL's ack would put our
                 // own break on the wire right where the train starts.
                 MgmtOp::Cal => match CalReq::parse(m.args) {
                     Ok(c) if broadcast => Request::Calibrate {
@@ -153,7 +153,7 @@ fn plain<'a>(op: Opcode, inst: Inst, frame_id: Id, pay: FrameBytes<'a>, own: Id)
     // protocol sec 4: a broadcast reply would collide on the shared wire, so
     // plain ops answer only unicast; NOREPLY suppresses either way. ENUM and
     // ASSIGN are the protocol sec 8.2 carve-out: broadcast-addressed by design, with the
-    // dispatcher's UID match electing the sole replier -- a malformed pair
+    // dispatcher's UID match electing the sole replier - a malformed pair
     // decodes Unsupported and stays under broadcast suppression.
     let may_reply = !inst.noreply()
         && (!broadcast || matches!(req, Request::Enumerate { .. } | Request::Assign { .. }));
@@ -162,7 +162,7 @@ fn plain<'a>(op: Opcode, inst: Inst, frame_id: Id, pay: FrameBytes<'a>, own: Id)
 
 /// GREAD: our span comes from the id-list; the chain slot is our list position.
 /// A GREAD slot always replies (that is the chain, protocol sec 5). A list we can't parse
-/// leaves our addressing unknowable -- skip rather than answer blind. With the
+/// leaves our addressing unknowable - skip rather than answer blind. With the
 /// PROFILE flag the payload names profile slots instead of spans (protocol sec 4.2).
 fn gread<'a>(inst: Inst, pay: FrameBytes<'a>, own: Id) -> Decoded<'a> {
     match (inst.profile(), inst.per_target()) {

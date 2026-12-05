@@ -84,7 +84,7 @@ fn deliver_next<D: Dispatch>(
     bus.on_break(d);
 
     // Deadline A: the header locks, and with the covered span ringed the
-    // covered checkpoint fires from this same wake -- the dispatch point.
+    // covered checkpoint fires from this same wake - the dispatch point.
     let a = h.deadline.armed().expect("deadline A");
     h.deadline.set_now(a);
     h.ring.set_cursor(((anchor + fp - 2) % RING_LEN) as u16);
@@ -94,7 +94,7 @@ fn deliver_next<D: Dispatch>(
     // drift adder is zero at these spans on the test clock).
     let end = a.wrapping_add(2 * TPB);
 
-    // Deadline B (end_due): the whole frame is in -- verdict + sequencing.
+    // Deadline B (end_due): the whole frame is in - verdict + sequencing.
     let b = h.deadline.armed().expect("deadline B");
     h.deadline.set_now(b);
     h.ring.set_cursor(((anchor + fp) % RING_LEN) as u16);
@@ -550,7 +550,7 @@ fn s11_break_after_covered_kills_staged_reply() {
     assert!(!h.wire.started(), "reply is staged, not yet triggered");
 
     // A fresh break lands before the end deadline. Data-first: the READ is
-    // complete in the ring, so it resolves and its reply stages -- and the
+    // complete in the ring, so it resolves and its reply stages - and the
     // break then kills the staged-not-streaming reply (the host moved on):
     // no phantom read reply reaches the wire.
     let m = 300usize; // ring[m] defaults to 0x00 -> a real break
@@ -577,7 +577,7 @@ fn s11_break_after_covered_kills_staged_reply() {
 }
 
 /// protocol sec 8.2 exemption to s11's wire-safety kill: a broadcast-ENUM reply's job is
-/// to collide -- a peer matcher's leading break (its 0x00 ringing right
+/// to collide - a peer matcher's leading break (its 0x00 ringing right
 /// behind our frame, exactly the s11 kill evidence) must NOT kill the staged
 /// reply, or the wire carries one clean frame, the walk records a unique
 /// match, and the laggard's whole subtree goes invisible.
@@ -607,10 +607,10 @@ fn enum_reply_survives_a_peer_matchers_break() {
     h.ring.set_cursor(((m + 1) % RING_LEN) as u16);
     bus.on_break(&mut d);
 
-    // The staged reply survives and fires -- colliding energy on a real
+    // The staged reply survives and fires - colliding energy on a real
     // wire, the signal the walk descends on. The trigger sits up to
     // SLOTS-1 byte-times out (protocol sec 8.2 slot draw), behind the peer break's
-    // starving-header rechecks -- drain generously.
+    // starving-header rechecks - drain generously.
     let mut guard = 0;
     while !h.wire.started() && h.deadline.armed().is_some() && guard < 64 {
         fire(&mut bus, &h, &mut d);
@@ -627,8 +627,8 @@ fn enum_reply_survives_a_peer_matchers_break() {
     assert_eq!(data.len(), 16, "the full UID ships");
 }
 
-/// protocol sec 8.2 slot delay: an ENUM reply's trigger rides reply gap + a slot draw --
-/// `(folded uid CRC ^ tick) & (SLOTS-1)` byte-times -- so cycle-identical
+/// protocol sec 8.2 slot delay: an ENUM reply's trigger rides reply gap + a slot draw -
+/// `(folded uid CRC ^ tick) & (SLOTS-1)` byte-times - so cycle-identical
 /// twin matchers can't answer in unison (a sub-bit-aligned superposition of
 /// near-equal frames reads back as ONE clean frame). The default
 /// all-zero UID folds to key 0, so the draw here is the tick's low bits.
@@ -709,12 +709,12 @@ fn s13_frontier_write_stages_at_covered_commits_at_verdict() {
     bus.on_deadline(&mut d);
 
     // Covered checkpoint (two byte-times short of the end): the job is
-    // published -- before the frame has even ended -- and nothing is applied.
+    // published - before the frame has even ended - and nothing is applied.
     let c = h.deadline.armed().expect("covered deadline");
     h.deadline.set_now(c);
     h.ring.set_cursor(((anchor + fp - 2) % RING_LEN) as u16);
     bus.on_deadline(&mut d);
-    // The write dispatched inline at covered -- staged while the CRC tail is
+    // The write dispatched inline at covered - staged while the CRC tail is
     // still inbound; the table stays untouched until the verdict.
     assert!(
         !shared
@@ -897,7 +897,7 @@ fn s14_corrupt_write_leaves_table_and_reverts() {
         "a bad-CRC write must not mutate the table"
     );
 
-    // The staged write was reverted -- a following clean write applies.
+    // The staged write was reverted - a following clean write applies.
     let next = instruction(ID, Opcode::Write, 0, &[addr[0], addr[1], 1]);
     deliver(&mut bus, &h, 100, &next, 5000, &mut d);
     fire(&mut bus, &h, &mut d);
@@ -1173,7 +1173,7 @@ fn commit_and_reboot_paths() {
     let mut session = Session::new();
     let mut d = session.dispatcher(&shared);
 
-    // MGMT REBOOT (unicast) acks then stages a reboot honored on poll --
+    // MGMT REBOOT (unicast) acks then stages a reboot honored on poll -
     // withheld while the ack drains (a reset mid-frame truncates the ack on
     // the wire; bench-caught), taken once the TX released.
     let payload = [
@@ -1196,7 +1196,7 @@ fn commit_and_reboot_paths() {
 }
 
 /// A complete frame (READ) dispatches inline at the bus level and its reply sequences
-/// straight from the resolve wake -- no deferral to a later verdict.
+/// straight from the resolve wake - no deferral to a later verdict.
 #[test]
 fn complete_read_dispatches_inline() {
     let h = Harness::new();
@@ -1228,7 +1228,7 @@ fn complete_read_dispatches_inline() {
 }
 
 /// Ordering across a backlog: a WRITE(NOREPLY) resolves and commits before the
-/// READ behind it dispatches -- drive_framer resolves each complete frame and
+/// READ behind it dispatches - drive_framer resolves each complete frame and
 /// runs its verdict fully before resolving the next, so effects land in wire
 /// order.
 #[test]
@@ -1257,7 +1257,7 @@ fn backlog_write_then_read_processes_in_order() {
     bus.on_break(&mut d);
 
     // Both complete frames resolve in this one wake: the NOREPLY write commits
-    // inline, then the read dispatches behind it -- effects in wire order. The
+    // inline, then the read dispatches behind it - effects in wire order. The
     // read's reply is staged (not yet fired), its chain armed.
     assert!(
         shared
@@ -1278,7 +1278,7 @@ fn backlog_write_then_read_processes_in_order() {
 }
 
 /// A wire-fault wake whose evidence hasn't ringed yet (the drain a beat
-/// behind ISR entry -- or the FE consumed by a garble-latched flag's SR-DR
+/// behind ISR entry - or the FE consumed by a garble-latched flag's SR-DR
 /// pair, so this wake is the LAST one the frame gets) must leave a framer
 /// recheck armed: one byte-time later the ring tells the truth and the
 /// frame resolves by data. Without it the frame sat complete-but-unresolved
@@ -1317,10 +1317,10 @@ fn break_service_before_drain_rechecks_and_answers() {
     assert_eq!(inst.result(), Some(ResultCode::Ok));
 }
 
-/// protocol sec 3.4 spurious wake (a coalesced or lagged break service -- the FE-era
+/// protocol sec 3.4 spurious wake (a coalesced or lagged break service - the FE-era
 /// level-pend re-fires produced the same shape): a wake with zero ring
 /// progress arms only the one-byte-time recheck, and evidence landing
-/// within that byte-time resolves by data -- live traffic never pays for
+/// within that byte-time resolves by data - live traffic never pays for
 /// the spurious entry (bench: an eager verdict here cost hot chains
 /// 95% -> 83%).
 #[test]
@@ -1335,7 +1335,7 @@ fn spurious_wake_arms_recheck_and_resolves_by_data() {
     bus.framer.resync::<[u8; RING_LEN]>(anchor as u16);
     h.deadline.set_now(1000);
     h.ring.set_cursor(anchor as u16);
-    // Spurious entry: zero progress at service time -- the only trace is
+    // Spurious entry: zero progress at service time - the only trace is
     // the one-byte-time recheck.
     bus.on_break(&mut d);
     assert_eq!(h.deadline.armed(), Some(1000 + TPB));
@@ -1357,9 +1357,9 @@ fn spurious_wake_arms_recheck_and_resolves_by_data() {
 }
 
 /// The quiet twin: a spurious wake on a genuinely idle wire costs exactly
-/// one empty recheck -- after it, no deadline is armed at all (the next
+/// one empty recheck - after it, no deadline is armed at all (the next
 /// break wakes the driver; there is no wake to mute and no poll to keep
-/// alive -- errors never interrupt, the break detector is the only wake,
+/// alive - errors never interrupt, the break detector is the only wake,
 /// transport sec 7).
 #[test]
 fn spurious_wake_on_quiet_wire_costs_one_recheck() {

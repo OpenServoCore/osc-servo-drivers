@@ -28,13 +28,13 @@ pub(super) struct ReplyHandle<'a, W: TxWire, C: CrcEngine> {
     /// The line's rate now (the rescue rate included): TEL admission's.
     pub(super) rate: BaudRate,
     pub(super) staged: bool,
-    /// protocol sec 8.2: the request is a broadcast ENUM -- a reply staged through this
+    /// protocol sec 8.2: the request is a broadcast ENUM - a reply staged through this
     /// handle is marked collision-tolerant, keyed off its own payload (the
     /// responder's UID) for the slot draw.
     pub(super) tolerant: bool,
 }
 
-/// protocol sec 8.2 slot key: the reply payload IS the responder's UID for ENUM -- fold
+/// protocol sec 8.2 slot key: the reply payload IS the responder's UID for ENUM - fold
 /// its osc-CRC to a byte. The CRC mixing keeps same-reel sequential serials
 /// apart; sequencing XORs in the live tick, so equal keys still re-roll.
 fn slot_key(payload: &[u8]) -> u8 {
@@ -43,7 +43,7 @@ fn slot_key(payload: &[u8]) -> u8 {
 }
 
 impl<P: Providers> ServoBus<P> {
-    /// A reply surface over the deferred-config fields, with no request decode --
+    /// A reply surface over the deferred-config fields, with no request decode -
     /// used at verdict commit, where hooks stage baud/id but no frame is
     /// re-parsed (the ring isn't borrowed here).
     pub(super) fn reply_handle(&mut self) -> ReplyHandle<'_, P::Tx, P::Crc> {

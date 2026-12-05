@@ -1,4 +1,4 @@
-//! Generic LED driver -- drives a single output pin in one of a few
+//! Generic LED driver - drives a single output pin in one of a few
 //! patterns. Mechanism only; no knowledge of *what* signals it represents.
 //!
 //! Callers set the pattern with [`Led::set_pattern`] when their model

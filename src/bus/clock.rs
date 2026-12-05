@@ -14,7 +14,7 @@ use super::trim::TrimLoop;
 const TRIM_GATE_SHIFT: u32 = 4;
 
 /// CAL train watchdog, in announced gaps: a train silent this long is
-/// abandoned -- no decision -- and the framer resumes (a suspended resolver
+/// abandoned - no decision - and the framer resumes (a suspended resolver
 /// needs a deadline backstop like any busy-wait).
 const CAL_WATCHDOG_GAPS: u32 = 2;
 
@@ -25,7 +25,7 @@ const CAL_WATCHDOG_GAPS: u32 = 2;
 struct CalRun {
     gap_ticks: u32,
     gaps_left: u8,
-    /// Announced gap count -- the >=-half validity bar at train end.
+    /// Announced gap count - the >=-half validity bar at train end.
     total: u8,
     valid: u8,
     last_stamp: u16,
@@ -102,7 +102,7 @@ impl ClockDiscipline {
             return Some(cal_watchdog_at(now, gap_ticks));
         }
         if let Some(c) = self.cal.take() {
-            // >= half the announced gaps measured clean, or no decision -- a
+            // >= half the announced gaps measured clean, or no decision - a
             // mangled train yields nothing rather than something.
             if c.valid as u32 * 2 >= c.total as u32 {
                 self.measured = Some((c.err, c.span));

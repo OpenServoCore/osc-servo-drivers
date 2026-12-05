@@ -32,7 +32,7 @@ const BYTE_TIME_NUMERATOR: u32 = 10_000_000;
 const DEADLINE_DRAIN_MAX: u32 = 8;
 
 /// Backlog frames resolved per wake before yielding via pend-on-past (position
-/// from the stream): bounds one wake's dispatch work without ever dropping --
+/// from the stream): bounds one wake's dispatch work without ever dropping -
 /// the ring holds the rest.
 const FRAMES_PER_WAKE: u32 = 16;
 
@@ -43,7 +43,7 @@ pub struct LinkDiag {
     pub framing_drop_count: u32,
 }
 
-/// A frame dispatched ahead of its CRC verdict -- the spine (transport sec 4): dispatch
+/// A frame dispatched ahead of its CRC verdict - the spine (transport sec 4): dispatch
 /// always runs under the CRC's own latency; the verdict gates EFFECTS, never
 /// work. The reply (if any) sits staged in the TX engine and the write (if
 /// any) in the staging buffer until the frame end verifies.
@@ -98,7 +98,7 @@ pub struct ServoBus<P: Providers> {
 }
 
 /// Ticks per byte-time at `rate` on the transport clock. Each arm folds to a
-/// literal via `const {}` (TICKS_PER_US is an associated const) -- the board
+/// literal via `const {}` (TICKS_PER_US is an associated const) - the board
 /// build targets +zmmul (no hardware divide), so no runtime division is emitted
 /// (mirrors the chip `brr_for` idiom).
 fn tpb_for<P: Providers>(rate: BaudRate) -> u32 {
@@ -167,8 +167,8 @@ impl<P: Providers> ServoBus<P> {
         self.tel = Some(post);
     }
 
-    /// Break-wake ISR (the bus held low a break's length, protocol sec 3.4 -- garble
-    /// never reaches this handler) -- a pure wake. It carries neither
+    /// Break-wake ISR (the bus held low a break's length, protocol sec 3.4 - garble
+    /// never reaches this handler) - a pure wake. It carries neither
     /// position nor time (both are derived from the stream): the resolver
     /// reads them from ring data, so a delayed or coalesced entry costs
     /// nothing (any frames completed meanwhile resolve on the fast path
@@ -212,7 +212,7 @@ impl<P: Providers> ServoBus<P> {
             .serve_break(d)
             .map(|late| now.wrapping_add(late * self.tpb));
         // protocol sec 5: a break while we hold a staged chain slot means the
-        // predecessor is alive -- suspend its reclaim window while the
+        // predecessor is alive - suspend its reclaim window while the
         // frame plays out.
         let out = self.chain.on_break_observed(now);
         self.route_chain(out);
@@ -278,16 +278,16 @@ impl<P: Providers> ServoBus<P> {
 
     /// Wire safety: a staged, not-yet-streaming reply must never fire into
     /// the host's NEXT frame. But a wake alone doesn't mean the host moved
-    /// on -- lagged deliveries routinely resolve the reply's own frame (or
+    /// on - lagged deliveries routinely resolve the reply's own frame (or
     /// reach its covered checkpoint) inside the very wake (silicon
     /// event-trace: COVERED -> KILL 2 us apart, then verify armed the chain
-    /// over the emptied engine -- ghost trigger, silent no-reply).
+    /// over the emptied engine - ghost trigger, silent no-reply).
     /// Positional truth from the stream decides: kill only when ringed
     /// bytes FOLLOW the reply's own frame. A pending frame is mid-verdict by
     /// definition (its CRC gate reclaims the reply if this break garbled
     /// the frame); a Waiting chain expects predecessor breaks and only
     /// suspends its reclaim window (protocol sec 5). Broadcast-ENUM replies are
-    /// exempt (protocol sec 8.2): colliding with a peer matcher IS their contract --
+    /// exempt (protocol sec 8.2): colliding with a peer matcher IS their contract -
     /// a yielded laggard turns the walk's collision signal into one clean
     /// frame and prunes its subtree. A CRC-verified fresh instruction still
     /// supersedes them (route_frame).
@@ -306,7 +306,7 @@ impl<P: Providers> ServoBus<P> {
 
     /// Tick-compare ISR: one or more muxed deadlines are due. Every slot a
     /// handler body overruns (front-loaded dispatch inside the covered window
-    /// routinely overruns `end_due`) is drained in this same invocation -- a
+    /// routinely overruns `end_due`) is drained in this same invocation - a
     /// pend->exit->re-enter round trip costs ~10 us of turnaround.
     pub fn on_deadline<D: Dispatch>(&mut self, d: &mut D) {
         for _ in 0..DEADLINE_DRAIN_MAX {
@@ -320,7 +320,7 @@ impl<P: Providers> ServoBus<P> {
                 progressed = true;
                 self.framer_at = None;
                 // CAL watchdog (protocol sec 8.3): during a live train the framer slot
-                // is the train's silence bound and nothing else -- expiry
+                // is the train's silence bound and nothing else - expiry
                 // means the train died. Abandon it (no decision) and let
                 // the framer hunt whatever actually arrived. A dangling
                 // announce (train never started) dies here too.
@@ -344,7 +344,7 @@ impl<P: Providers> ServoBus<P> {
     }
 
     /// TX DMA arm-complete ISR: stream the next arm, or apply deferred config
-    /// once the whole reply has drained (transport sec 3) -- the ack always leaves at
+    /// once the whole reply has drained (transport sec 3) - the ack always leaves at
     /// the old id/baud, the change lands after.
     pub fn on_tx_complete(&mut self) {
         let out = self.tx.on_arm_complete(&mut self.crc);
@@ -373,7 +373,7 @@ impl<P: Providers> ServoBus<P> {
         }
     }
 
-    /// Main-loop poll for a deferred reboot -- withheld while a reply is
+    /// Main-loop poll for a deferred reboot - withheld while a reply is
     /// draining (a reset mid-ack truncates the frame on the wire; bench-
     /// caught), honored on the first poll after the TX released. A silent
     /// (NOREPLY/broadcast) reboot stages no ack and takes immediately.
@@ -393,8 +393,8 @@ impl<P: Providers> ServoBus<P> {
 
     /// Main-loop poll, ISRs masked by the caller (the `diag` idiom): drain a
     /// completed CAL train through the trim loop. Returns the new trim
-    /// total -- signed chip steps from the factory default, positive =
-    /// slower -- for the caller to apply to the oscillator between frames.
+    /// total - signed chip steps from the factory default, positive =
+    /// slower - for the caller to apply to the oscillator between frames.
     pub fn poll_clock_trim(&mut self) -> Option<i8> {
         self.clock.poll()
     }
@@ -420,7 +420,7 @@ impl<P: Providers> ServoBus<P> {
     }
 
     /// Arm the compare at the soonest live slot, or cancel if none. A slot
-    /// already reached counts as due NOW, not as a full wrap away -- an ISR
+    /// already reached counts as due NOW, not as a full wrap away - an ISR
     /// body that overruns a pending deadline (front-loaded dispatch inside
     /// the covered window does, routinely) must pend it, not push it behind
     /// every future slot (bench signature: deadline B riding the +100 us
@@ -481,12 +481,12 @@ impl<P: Providers> ServoBus<P> {
     /// protocol sec 8.1 rescue declaration, reached through [`Self::sample_rescue`]:
     /// the pulse is still holding the line, so the cursor is provably still.
     fn on_rescue_break(&mut self) {
-        // protocol sec 8.1: volatile rate switch -- the config register is untouched.
+        // protocol sec 8.1: volatile rate switch - the config register is untouched.
         self.baud.apply(BaudRate::B500000);
         self.rate = BaudRate::B500000;
         self.tpb = tpb_for::<P>(self.rate);
         // Ladder bootstrap (position from the stream): a rescue pulse delivers
-        // no start edges, so the cursor is provably still -- the one
+        // no start edges, so the cursor is provably still - the one
         // sanctioned cursor read.
         let cursor = self.ring.cursor();
         self.framer.resync::<RxBytes<P>>(cursor);
@@ -502,7 +502,7 @@ impl<P: Providers> ServoBus<P> {
     }
 
     /// Verdict-first ops: COMMIT (applies the whole staging buffer), MGMT
-    /// (reboots/config), and anything undecodable -- their effects can't stage,
+    /// (reboots/config), and anything undecodable - their effects can't stage,
     /// so the CRC verdict must come first (the bus checks it, then dispatch
     /// applies directly on that contract). Everything else dispatches ahead of
     /// its verdict, effects gated by it. Read from the same INST byte

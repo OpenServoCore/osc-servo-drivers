@@ -24,7 +24,7 @@ pub trait RxRing {
 /// the chip ISR it fires calls back into the driver's `on_deadline`.
 pub trait Deadline {
     const TICKS_PER_US: u32;
-    /// Nominal clock shift per oscillator trim step, ppm -- the trim loop's
+    /// Nominal clock shift per oscillator trim step, ppm - the trim loop's
     /// plant-gain seed. The true per-chip value is nonuniform; the
     /// loop measures and replaces it after its first correction.
     const CLOCK_TRIM_STEP_PPM: u32;
@@ -97,7 +97,7 @@ pub trait TxWire {
     fn stream(&mut self, image: &[u8]);
 }
 
-/// Single-channel USART baud control; also the rescue-rate entry (protocol sec 8.1 --
+/// Single-channel USART baud control; also the rescue-rate entry (protocol sec 8.1 -
 /// volatile, config register untouched).
 pub trait UsartBaud {
     fn apply(&mut self, baud: BaudRate);

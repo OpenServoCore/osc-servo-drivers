@@ -16,7 +16,7 @@
 //! CONTRACT (chip-independent): the output is signed trim steps from the
 //! chip's factory default where **positive slows the oscillator**. The chip
 //! adapter owns the mapping to its trim register's direction and never leaks
-//! it upward -- V006 HSITRIM runs higher = faster, so its adapter negates
+//! it upward - V006 HSITRIM runs higher = faster, so its adapter negates
 //! (`hal::rcc::apply_clock_trim`); a same-sign mapping turns this loop's
 //! negative feedback positive and rails the chip in `STEPS_MAX` clamps
 //! (the trim-runaway probe pins this).
@@ -153,7 +153,7 @@ fn ppm(err: i32, span: u32) -> i32 {
 mod tests {
     use super::*;
 
-    /// Round-to-nearest signed division, divisor positive -- the original
+    /// Round-to-nearest signed division, divisor positive - the original
     /// closed form the threshold compares in `decide` replaced. Kept as a
     /// test oracle only.
     fn round_div_reference(n: i32, d: i32) -> i32 {
@@ -370,7 +370,7 @@ mod tests {
                 );
             }
         }
-        // Exact half-step ties, even and odd d, both signs -- the load-bearing
+        // Exact half-step ties, even and odd d, both signs - the load-bearing
         // boundary the coarse sweep above straddles rather than lands on.
         for &d in &[800i32, 801, 2500, 2501, 4000] {
             for k in 0..=4 {
