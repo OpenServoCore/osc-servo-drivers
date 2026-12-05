@@ -16,7 +16,7 @@ pub use servo_bus::{LinkDiag, ServoBus};
 
 /// Minimum reply lead after the frame being answered, in us (protocol sec 6). Fixed
 /// time, not byte-times: the margin covers the host's TC->release register
-/// poke -- a time-domain quantity -- so it neither balloons at 0.5M (2
+/// poke - a time-domain quantity - so it neither balloons at 0.5M (2
 /// byte-times was 40 us of mandated silence) nor thins at 3M.
 pub const REPLY_GAP_US: u32 = 12;
 
@@ -39,5 +39,5 @@ pub(crate) type RxBytes<P> =
 /// CRC spin backstop, iterations per covered byte: the hardware engine runs
 /// ~8x wire speed (F6), so this is orders of magnitude past any healthy
 /// completion. Shared by TX generation ([`tx`]) and RX validation
-/// ([`servo_bus`]) -- one CRC engine serves both.
+/// ([`servo_bus`]) - one CRC engine serves both.
 pub(crate) const SPIN_PER_BYTE: u32 = 64;

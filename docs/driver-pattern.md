@@ -143,9 +143,9 @@ The split rests on three observations:
 **Chip-variant routing** uses the same cfg-routing pattern at three layers:
 
 ```
-hal/types.rs              -- cfg-routed enum bodies per package (V006P8U6, V006E8U6, V307VCT6 …)
-cfg/board_wiring.rs       -- cfg-routed schema (different chips support different fields)
-providers/<role>.rs       -- cfg-routed impl (different chips need different register writes)
+hal/types.rs               - cfg-routed enum bodies per package (V006P8U6, V006E8U6, V307VCT6 …)
+cfg/board_wiring.rs        - cfg-routed schema (different chips support different fields)
+providers/<role>.rs        - cfg-routed impl (different chips need different register writes)
 ```
 
 A single-variant project uses flat files (`hal/types.rs`, `cfg/board_wiring.rs`, `providers/monotonic.rs`). When a second variant lands, each splits into a sub-directory (`hal/types/{mod,v006p8u6,v307vct6}.rs`, etc.) with cfg-routed re-exports. The pattern is the same at all three layers - one mental model handles every chip-variant axis.
@@ -307,7 +307,7 @@ pub struct Inner {
 }
 
 impl Inner {
-    /// Disjoint borrow — both halves usable at once.
+    /// Disjoint borrow. Both halves are usable at once.
     pub fn split_mut(&mut self) -> (&mut HalfA, &mut HalfB) {
         (&mut self.a, &mut self.b)
     }
@@ -639,7 +639,7 @@ When the cached request and reply path touch disjoint parts of driver state, sec
 The IRQ vector binding file is structurally minimal: each ISR is a small dispatcher that reads the hardware status register, classifies into logical events, and calls into one or more drivers.
 
 ```rust
-// runtime/isr.rs — vector binding
+// runtime/isr.rs - vector binding
 pub fn on_some_peripheral() {
     let status = peripheral_status();
     let driver = unsafe { Drivers::top() };
@@ -770,12 +770,12 @@ impl Provider {
     /// SAFETY: bringup-only, called exactly once before Drivers::install.
     /// Sets up hardware; does NOT enable IRQs.
     pub unsafe fn init(/* wiring, defaults */) {
-        // System providers — chip-wide preconditions
+        // System providers - chip-wide preconditions
         clocks::Clocks::init();
         pins::Pins::init(/* wiring */);
         interrupts::Interrupts::init();
 
-        // Driver providers — peripheral clock-gate enable + mode/config writes
+        // Driver providers - peripheral clock-gate enable + mode/config writes
         monotonic::Monotonic::init();
         dma_ring::DmaRing::init();
         usart_baud::UsartBaud::init(/* baud */);

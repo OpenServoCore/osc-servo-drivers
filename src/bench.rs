@@ -3,7 +3,7 @@
 //! (the closure is never called and the empty inline erases).
 //!
 //! Counters live in `no_mangle` statics so the debug link can dump them by
-//! symbol address (`nm` the ELF) on a running chip -- no wire traffic, no
+//! symbol address (`nm` the ELF) on a running chip - no wire traffic, no
 //! table space, and they survive test tails that re-center transport state.
 
 pub use osc_servo_core::budget::probe::TelStep;

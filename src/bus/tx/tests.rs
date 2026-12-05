@@ -309,7 +309,7 @@ fn gather_matches_sealed_reference_of_concat() {
 fn gather_tiny_total_takes_copy_path() {
     let (mut eng, log) = engine();
     let mut crc = FakeCrc::new();
-    // Two 1-byte spans: total 2 <= SMALL_COPY_MAX -- buffer copy, no
+    // Two 1-byte spans: total 2 <= SMALL_COPY_MAX - buffer copy, no
     // snapshot involved.
     let spans: [&[u8]; 2] = [&[0xAA], &[0xBB]];
     eng.stage_gather(&mut crc, 4, ResultCode::Ok, false, &raw(&spans))

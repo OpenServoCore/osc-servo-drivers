@@ -124,7 +124,7 @@ impl Chain {
     }
 
     /// A break landed on the wire while we hold a staged reply. protocol sec 5: reclaim
-    /// fires only when a predecessor produces *no break* within its window --
+    /// fires only when a predecessor produces *no break* within its window -
     /// a break means it is alive, so the window suspends for the bounded
     /// frame allowance while its frame plays out. The frame's completion
     /// re-sequences via [`Self::on_status_end`]; a frame that garbles or
@@ -146,7 +146,7 @@ impl Chain {
         }
     }
 
-    /// A status frame (someone else's -- own TX never rings, F9) ended at `end`.
+    /// A status frame (someone else's - own TX never rings, F9) ended at `end`.
     pub fn on_status_end(&mut self, end: u32) -> ChainOut {
         match self.state {
             State::Waiting { remaining, silent } => {
@@ -291,7 +291,7 @@ mod tests {
     fn break_suspends_reclaim_for_frame_allowance() {
         let mut c = Chain::new();
         c.on_reply_staged(1, END, END, REPLY_GAP, RECLAIM, ALLOWANCE, None);
-        // Predecessor's break lands inside its reclaim window: alive -- the
+        // Predecessor's break lands inside its reclaim window: alive - the
         // window suspends for the frame allowance instead of expiring.
         assert_eq!(wait_tick(c.on_break_observed(1100)), 1100 + ALLOWANCE);
         // Its frame completes: normal sequencing resumes.

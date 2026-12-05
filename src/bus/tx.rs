@@ -50,7 +50,7 @@ pub enum TxOut {
     Lent,
 }
 
-/// One DMA arm (or CRC feed) as a descriptor -- resolved to a slice only at
+/// One DMA arm (or CRC feed) as a descriptor - resolved to a slice only at
 /// send time, so the engine never holds self-referential borrows.
 #[derive(Copy, Clone)]
 enum Arm {
@@ -65,7 +65,7 @@ enum State {
     /// `slot_key` is present on collision-tolerant replies: broadcast-ENUM
     /// replies' protocol sec 8.2 job is to collide, so the composite's break-wake kill
     /// skips them, and the key (folded UID CRC) draws the reply's slot
-    /// delay -- cycle-identical twin matchers otherwise answer in unison,
+    /// delay - cycle-identical twin matchers otherwise answer in unison,
     /// and a sub-bit-aligned superposition of near-equal frames reads back
     /// as one clean frame, hiding the loser's subtree from the walk.
     Staged {
@@ -116,7 +116,7 @@ impl<W: TxWire> TxEngine<W> {
         !matches!(self.state, State::Idle)
     }
 
-    /// A frame is staged but not yet triggered -- safe to abort (a fresh
+    /// A frame is staged but not yet triggered - safe to abort (a fresh
     /// instruction supersedes it). Streaming frames must not be aborted.
     pub fn staged(&self) -> bool {
         matches!(self.state, State::Staged { .. })
@@ -421,7 +421,7 @@ impl<W: TxWire> TxEngine<W> {
 
     /// Poll the CRC and patch the trailing 2 bytes. Called at the boundary
     /// before the CRC arm: the DMA is physically reading the buffer as we
-    /// write here -- by design. The CRC arm is last (>= header's worth of head
+    /// write here - by design. The CRC arm is last (>= header's worth of head
     /// start) and the engine runs ~8x wire speed (F6), so the patch wins.
     fn patch_crc<C: CrcEngine>(&mut self, crc: &mut C) {
         // Every feed was armed at least one arm's wire-time ago, so `result()`
@@ -440,8 +440,8 @@ impl<W: TxWire> TxEngine<W> {
         };
         match value {
             Some(v) => {
-                // Fold the un-fed trailing covered byte, if the span was odd
-                // -- the only software CRC on the servo. SAFETY: the
+                // Fold the un-fed trailing covered byte, if the span was odd.
+                // This is the only software CRC on the servo. SAFETY: the
                 // pointer targets the frame buffer or the engine's snapshot,
                 // both stable for this exchange; any snapshot copy completed
                 // arms ago (transfer ordering).
