@@ -7,6 +7,7 @@
 
 pub mod bench;
 pub mod bus;
+mod copy;
 pub mod led;
 pub mod log;
 pub mod tel;

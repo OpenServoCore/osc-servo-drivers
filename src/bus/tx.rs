@@ -274,7 +274,7 @@ impl<W: TxWire> TxEngine<W> {
         // in the engine's buffer (trait contract).
         unsafe {
             base.sub(lead).write(0);
-            tinyslice::write_le_bytes(base, hdr, Header::SIZE);
+            base.cast::<[u8; Header::SIZE]>().write(hdr.to_le_bytes());
         }
         self.body = Arm::Ext {
             ptr: base.wrapping_add(1),
@@ -323,7 +323,7 @@ impl<W: TxWire> TxEngine<W> {
                         0 => {}
                         1 => d[0] = p.read(),
                         _ if p.addr() & 1 == 0 => {
-                            tinyslice::put_le_bytes(d, p.cast::<u16>().read_volatile().into());
+                            *d = p.cast::<u16>().read_volatile().to_le_bytes();
                         }
                         _ => *d = [p.read(), p.add(1).read()],
                     }
@@ -337,7 +337,7 @@ impl<W: TxWire> TxEngine<W> {
                     // SMALL_COPY_MAX bytes, which the payload slot's
                     // WORD_COPY bytes hold.
                     unsafe {
-                        tinyslice::copy_nonoverlapping_at_most::<u8, SMALL_COPY_MAX>(
+                        crate::copy::copy_nonoverlapping_at_most::<u8, SMALL_COPY_MAX>(
                             s.cast::<u8>(),
                             d,
                             s.len(),

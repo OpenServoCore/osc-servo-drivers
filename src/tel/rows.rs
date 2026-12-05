@@ -151,7 +151,7 @@ impl<P: Providers> TelLane<P> {
             const { assert!(ROW_BYTES_MAX / 2 <= 3 * 2) };
             let s = core::ptr::with_exposed_provenance::<u16>(self.plan.cpu.src);
             let d = core::ptr::with_exposed_provenance_mut::<u16>(wr + self.plan.cpu.at as usize);
-            tinyslice::copy_nonoverlapping_at_most::<u16, 3>(s, d, self.plan.cpu.units as usize);
+            crate::copy::copy_nonoverlapping_at_most::<u16, 3>(s, d, self.plan.cpu.units as usize);
         }
         self.wr = wr + self.plan.row as usize;
         self.n += 1;

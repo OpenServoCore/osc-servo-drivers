@@ -21,7 +21,6 @@ osc-protocol.workspace = true
 osc-servo-abi.workspace = true
 control-table.workspace = true
 dma-buffers.workspace = true
-tinyslice.workspace = true
 heapless.workspace = true
 mockall            = { version = "0.14", optional = true }
 
