@@ -384,7 +384,7 @@ fn full_images_drop_and_count() {
     }
     assert_eq!(r.ch.drops(), 6);
     let frames = r.wire.streamed();
-    let f2 = StreamFrame::parse(payload(&frames[2]), 2).expect("frame 2");
+    let f2 = StreamFrame::parse(payload(&frames[2]).into(), 2).expect("frame 2");
     assert_eq!((f2.seq, f2.tick), (2, sample(38).0.sample_tick as u16));
 }
 
