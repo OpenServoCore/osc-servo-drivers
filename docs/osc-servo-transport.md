@@ -6,10 +6,9 @@ dispatched instructions and on-grid replies. Companion pillars:
 the [protocol specification](https://github.com/OpenServoCore/osc-protocol/blob/main/docs/specification.md)
 (the wire, with the two-signal fault contract in protocol sec 3.4) and
 [driver-pattern.md](driver-pattern.md) (the layering). `[Fn]` cites the
-measured foundation in sec 11 of
-[osc-native-protocol.md](https://github.com/OpenServoCore/open-servo-core/blob/main/docs/osc-native-protocol.md#11-measured-foundation).
-That file is the design record of the protocol, in the open-servo-core
-archive.
+measured foundation in sec 11 of the protocol's
+[design record](https://github.com/OpenServoCore/open-servo-core/blob/main/docs/osc-native-protocol.md#11-measured-foundation),
+in the open-servo-core archive.
 
 Code is authoritative; when this doc and the code disagree, fix the doc.
 
