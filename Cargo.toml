@@ -19,14 +19,14 @@ mocks = ["dep:mockall"]
 
 [dependencies]
 osc-servo-core           = { git = "https://github.com/OpenServoCore/osc-servo-core", branch = "main" }
-osc-protocol           = { git = "https://github.com/OpenServoCore/osc-protocol", branch = "main" }
+osc-protocol           = "0.1"
 osc-servo-abi           = { git = "https://github.com/OpenServoCore/osc-servo-abi", branch = "main" }
-control-table           = { git = "https://github.com/OpenServoCore/control-table", branch = "main" }
-dma-buffers           = { git = "https://github.com/OpenServoCore/dma-buffers", branch = "main" }
+control-table           = "0.1"
+dma-buffers           = "0.1"
 heapless           = "0.9"
 mockall            = { version = "0.14", optional = true }
 
 [dev-dependencies]
-osc-protocol           = { git = "https://github.com/OpenServoCore/osc-protocol", branch = "main" }
+osc-protocol           = "0.1"
 heapless           = "0.9"
 mockall      = "0.14"
