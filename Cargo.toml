@@ -3,7 +3,7 @@ name    = "osc-servo-drivers"
 version = "0.1.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
-description = "Chip-independent drivers of the OpenServoCore servo: the osc-native bus, the telemetry lane, the clock discipline and the LED, over traits a chip crate implements."
+description = "Chip-independent drivers of the OpenServoCore servo: the OSC bus, the telemetry lane, the clock discipline and the LED, over traits a chip crate implements."
 repository  = "https://github.com/OpenServoCore/osc-servo-drivers"
 readme      = "README.md"
 

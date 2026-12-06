@@ -1,4 +1,4 @@
-//! osc-native transport driver (osc-protocol `docs/specification.md`): break-framed
+//! OSC protocol transport driver (osc-protocol `docs/specification.md`): break-framed
 //! RX over a counted DMA ring, enable-when-ready TX with hardware CRC,
 //! snoop-driven status chains. The composite lands with the composition
 //! chunk; sub-drivers are pure state machines.
