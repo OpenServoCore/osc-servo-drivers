@@ -9,11 +9,11 @@ A servo on a shared half-duplex bus has to find each frame in the byte stream an
 
 ## Highlights
 
-- The servo side of the [osc-native protocol](https://github.com/OpenServoCore/osc-protocol): break framing, replies, status chains and telemetry bursts.
+- The servo side of the [OSC protocol](https://github.com/OpenServoCore/osc-protocol): break framing, replies, status chains and telemetry bursts.
 - The CPU never moves a received or sent byte. DMA fills the receive ring, sends the replies and feeds the CRC engine.
 - A clock discipline that trims the chip's internal oscillator against the host's timing frames.
 - `no_std` and no chip code, with a test double for every trait (the `mocks` feature).
-- The crate speaks the osc-native protocol only. It is not a general UART driver.
+- The crate speaks the OSC protocol only. It is not a general UART driver.
 
 ## Getting started
 

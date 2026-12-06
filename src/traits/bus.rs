@@ -1,4 +1,4 @@
-//! osc-native transport interfaces (transport sec 2).
+//! OSC protocol transport interfaces (transport sec 2).
 //! Owned by the bus driver; chip-side providers implement these over real
 //! peripherals (production) or recording mocks (tests).
 
