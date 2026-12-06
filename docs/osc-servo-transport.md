@@ -1,6 +1,6 @@
 # osc servo transport - the deadline-pipelined receiver
 
-The servo-side transport of the osc-native protocol: how a sub-$0.20 MCU
+The servo-side transport of the osc-native protocol: how a small MCU
 with no input capture and no crystal turns break-framed wire traffic into
 dispatched instructions and on-grid replies. Companion pillars:
 the [protocol specification](https://github.com/OpenServoCore/osc-protocol/blob/main/docs/specification.md)
