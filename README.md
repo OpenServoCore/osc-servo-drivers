@@ -67,7 +67,7 @@ No feature is on by default.
 - [docs/driver-pattern.md](docs/driver-pattern.md): the driver pattern that the firmware follows, with the split between drivers, providers and the runtime of the chip crate.
 - [osc-protocol](https://github.com/OpenServoCore/osc-protocol): the wire protocol specification.
 - [osc-servo-core](https://github.com/OpenServoCore/osc-servo-core): the kernel, and its document on how the kernel tick and the bus share the core.
-- [osc-host-ch32](https://github.com/OpenServoCore/osc-host-ch32): the host side of the bus, which runs on a USB adapter.
+- [osc-bus-controller](https://github.com/OpenServoCore/osc-bus-controller): the bus controller at the other end of the bus, which runs on the USB adapter or on a robot's own controller.
 
 ## Contributing
 
