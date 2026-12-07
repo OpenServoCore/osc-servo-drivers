@@ -330,10 +330,9 @@ impl<P: Providers> ServoBus<P> {
                 }
                 self.drive_framer(d);
             }
-            if due(now, self.chain_at) {
+            if let Some(at) = self.chain_at.take_if(|at| tick_reached(now, *at)) {
                 progressed = true;
-                self.chain_at = None;
-                let out = self.chain.on_deadline(now);
+                let out = self.chain.on_deadline(at);
                 self.route_chain(out);
             }
             if !progressed {

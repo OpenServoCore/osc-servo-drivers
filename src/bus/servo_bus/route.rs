@@ -98,7 +98,7 @@ impl<P: Providers> ServoBus<P> {
                         self.chain_at = Some(t);
                         return;
                     }
-                    out = self.chain.on_deadline(now);
+                    out = self.chain.on_deadline(t);
                 }
                 ChainOut::Trigger { predecessor_silent } => {
                     let over = predecessor_silent.then_some(ResultCode::PredecessorSilent);
