@@ -156,12 +156,12 @@ The crate stack of sec 2.4 describes one *bus role*. A project that ships both e
 
 | | servo | bus controller |
 |---|---|---|
-| core lib (chip-agnostic) | `osc-servo-core`, `osc-servo-drivers` | `osc-bus-controller`, `osc-adapter-core`, `osc-adapter-link` |
+| core lib (chip-agnostic) | `osc-servo-core`, `osc-servo-drivers` | `osc-bus-controller`, `osc-adapter-core`, `osc-adapter-protocol` |
 | chip lib (orchestration) | `osc-servo-ch32` | `osc-adapter-ch32` |
 | board bins | `osc-servo-app`, `osc-servo-boot` (`osc-servo-firmware`) | `osc-adapter-wchlinke` (a bin of `osc-adapter-ch32`) |
 | PC software | - | `osc-client` |
 
-The bus-controller column mirrors the servo column. `osc-bus-controller` holds the bus engine, in the same way that `osc-servo-drivers` holds the bus driver. `osc-adapter-core` holds the adapter's link server, USB pipe and LED, on top of the bus engine. `osc-adapter-link` holds the records that the link server serves and that a client builds and parses. It takes the bus commands from `osc-bus-controller`. It is the crate of the column that `osc-client` depends on. Each crate has its own repository. A robot's main controller can run `osc-bus-controller` over its own chip lib, with no adapter crates.
+The bus-controller column mirrors the servo column. `osc-bus-controller` holds the bus engine, in the same way that `osc-servo-drivers` holds the bus driver. `osc-adapter-core` holds the adapter's protocol server, USB pipe and LED, on top of the bus engine. `osc-adapter-protocol` holds the records of the OSC adapter protocol. The protocol server serves these records, and a client builds and parses them. `osc-adapter-protocol` depends on no other crate of the column. It is the crate of the column that `osc-client` depends on. Each crate has its own repository. A robot's main controller can run `osc-bus-controller` over its own chip lib, with no adapter crates.
 
 Foundation crates - `osc-protocol`, `control-table(-derive)` - belong to no column. The logging facade is the `log` module of `osc-servo-core`. `osc-integration` is the one deliberate column-spanner: it closes both ends over a simulated wire.
 
