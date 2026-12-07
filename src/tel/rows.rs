@@ -3,7 +3,7 @@ use osc_protocol::tel::stream_head;
 use osc_protocol::wire::{self, CHAR_BIT_TIMES, Inst, ResultCode};
 use osc_servo_abi::table::telemetry::TickFlags;
 use osc_servo_core::kernel::TICK_HZ;
-use osc_servo_core::tel::{BAUD, Chunk, Chunks, ROW_BYTES_MAX, RowCheck, STREAM_SAMPLES_MAX};
+use osc_servo_core::tel::{BAUD, Chunk, Chunks, ROW_BYTES_MAX, ROWS_PER_FRAME, RowCheck};
 
 use super::*;
 use crate::traits::bus::{CrcEngine, Providers};
@@ -104,7 +104,7 @@ impl<P: Providers> TelLane<P> {
         self.landed = true;
         // SAFETY: kernel side (fn doc of `image`).
         let img = unsafe { self.ch.image(self.seq) };
-        let rows = (self.remaining as usize).min(STREAM_SAMPLES_MAX);
+        let rows = (self.remaining as usize).min(ROWS_PER_FRAME);
         let cov = ROWS_AT + rows * self.plan.row as usize;
         use osc_servo_abi::table::field::telemetry::tick as t;
         let tick = self.table.get(t::SAMPLE_TICK) as u16;
@@ -134,7 +134,7 @@ impl<P: Providers> TelLane<P> {
             return;
         }
         let wr = self.wr;
-        // SAFETY: `head` planned at most STREAM_SAMPLES_MAX rows of at most
+        // SAFETY: `head` planned at most ROWS_PER_FRAME rows of at most
         // ROW_BYTES_MAX (`RowPlan::of`), which the image holds from ROWS_AT,
         // so the row lies inside it; the chunks lie inside the table
         // (`RowCheck::valid`) and land on disjoint halfwords of the row;
