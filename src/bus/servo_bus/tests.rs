@@ -315,6 +315,33 @@ fn s6_gread_slot1_reclaim_marks_predecessor_silent() {
     assert_eq!(inst.result(), Some(ResultCode::PredecessorSilent));
 }
 
+/// Two silent predecessors: the first reclaim, served late, counts the
+/// second wait from the tick it was due, so the lateness never adds up
+/// along a run of silent slots (protocol sec 5).
+#[test]
+fn a_late_reclaim_counts_the_next_wait_from_its_due_tick() {
+    let h = Harness::new();
+    let mut bus = h.build(ID, RATE, 600);
+    let shared = shared_seeded();
+    let mut session = Session::new();
+    let mut d = session.dispatcher(&shared);
+
+    // Uniform GREAD addr 0 count 4, ids [5, 6, 7] -> we are slot 2.
+    let gread = broadcast_id(instruction(ID, Opcode::Gread, 0, &[0, 0, 4, 0, 5, 6, ID]));
+    deliver(&mut bus, &h, 100, &gread, 1000, &mut d);
+    let due = h.deadline.armed().expect("the first reclaim");
+    h.deadline.set_now(due + 30);
+    bus.on_deadline(&mut d);
+    assert_eq!(h.deadline.armed(), Some(due + 600));
+    assert!(!h.wire.started());
+
+    fire(&mut bus, &h, &mut d);
+    drain_tx(&mut bus, &h);
+    let (id, inst, _) = last_reply(&h.wire);
+    assert_eq!(id, ID);
+    assert_eq!(inst.result(), Some(ResultCode::PredecessorSilent));
+}
+
 #[test]
 fn s7_corrupt_crc_drops_with_no_reply() {
     let h = Harness::new();

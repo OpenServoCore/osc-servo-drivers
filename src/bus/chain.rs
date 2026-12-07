@@ -164,7 +164,8 @@ impl Chain {
         }
     }
 
-    pub fn on_deadline(&mut self, now: u32) -> ChainOut {
+    /// The deadline armed for tick `at` is served.
+    pub fn on_deadline(&mut self, at: u32) -> ChainOut {
         match self.state {
             State::Pending { silent } => {
                 self.state = State::Idle;
@@ -181,13 +182,16 @@ impl Chain {
                         predecessor_silent: true,
                     }
                 } else {
-                    // Each silent predecessor's window cascades from its own
-                    // missed trigger (now), not the original anchor.
+                    // protocol sec 5: the next predecessor's status is due at
+                    // this reclaim and the slot is already ready, so its
+                    // window counts from `at`. Counted from the service, the
+                    // lateness of each (a kernel body) would add up along a
+                    // run of silent slots.
                     self.state = State::Waiting {
                         remaining,
                         silent: true,
                     };
-                    ChainOut::Wait(now.wrapping_add(self.reclaim))
+                    ChainOut::Wait(at.wrapping_add(self.reclaim))
                 }
             }
             State::Idle => ChainOut::None,
@@ -281,7 +285,7 @@ mod tests {
         );
         // predecessor 0 replies (real).
         assert_eq!(wait_tick(c.on_status_end(1200)), 1200 + REPLY_GAP + RECLAIM);
-        // predecessor 1 goes silent: reclaim cascades from now.
+        // predecessor 1 goes silent: the next window counts from its due tick.
         assert_eq!(wait_tick(c.on_deadline(1860)), 1860 + RECLAIM);
         // predecessor 2 goes silent: last one -> trigger, silent.
         assert!(trigger_silent(c.on_deadline(2460)));
